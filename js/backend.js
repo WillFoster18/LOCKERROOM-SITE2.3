@@ -59,6 +59,12 @@ const Backend = (() => {
     client.auth.onAuthStateChange((_event, session) => callback(session?.user || null));
   }
 
+  async function getAccessToken() {
+    if (!client) return null;
+    const { data } = await client.auth.getSession();
+    return data?.session?.access_token || null;
+  }
+
   // ---------------- Racer profile ----------------
 
   async function getProfile(userId) {
@@ -142,7 +148,7 @@ const Backend = (() => {
 
   return {
     isConfigured,
-    signUp, signIn, signOut, getCurrentUser, onAuthChange,
+    signUp, signIn, signOut, getCurrentUser, onAuthChange, getAccessToken,
     getProfile, saveProfile,
     fetchListings, createListing,
     uploadProofRun, getProofRunsForListing,

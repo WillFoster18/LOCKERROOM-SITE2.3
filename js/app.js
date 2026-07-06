@@ -355,7 +355,7 @@ async function showDetail(id){
       </ul>
       ${fitCardBlock}
       <div class="detail-actions">
-        <button class="btn btn-primary" onclick="alert('Prototype — checkout flow isn\\'t wired up yet. That\\'s the Stripe integration step.')">Buy Now — $${l.price}</button>
+        <button class="btn btn-primary" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price}</button>
         <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="alert('Prototype — messaging isn\\'t wired up yet.')">Message Seller</button>
       </div>
     </div>
@@ -373,6 +373,51 @@ async function showDetail(id){
   }
 
   switchView('detail');
+}
+
+/* ---------------- Checkout (Stripe) ---------------- */
+async function handleBuyNow(listingId){
+  if (!Backend.isConfigured) {
+    alert('The backend isn\'t connected yet — see README for setup.');
+    return;
+  }
+  if (!currentUser) {
+    alert('Sign in first to buy something.');
+    openAuthModal();
+    return;
+  }
+
+  try {
+    const token = await Backend.getAccessToken();
+    const res = await fetch('/api/create-checkout-session', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify({ listingId }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Checkout failed.');
+    window.location.href = data.url;
+  } catch (err) {
+    alert('Could not start checkout: ' + err.message);
+  }
+}
+
+function checkCheckoutRedirect(){
+  const params = new URLSearchParams(window.location.search);
+  const checkout = params.get('checkout');
+  if (checkout === 'success') {
+    alert('Payment complete! The seller has been notified. (This confirmation is a placeholder — a real order confirmation page is a nice next step.)');
+  } else if (checkout === 'cancel') {
+    alert('Checkout was cancelled — no payment was made.');
+  }
+  if (checkout) {
+    params.delete('checkout');
+    const newUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '');
+    window.history.replaceState({}, '', newUrl);
+  }
 }
 
 /* ---------------- Sell form ---------------- */
@@ -469,4 +514,5 @@ document.querySelectorAll('.filter-bar button').forEach(btn=>{
 });
 
 /* ---------------- Init ---------------- */
+checkCheckoutRedirect();
 init();

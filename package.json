@@ -1,0 +1,10 @@
+{
+  "name": "lockerroom",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LockerRoom marketplace — static frontend + Vercel serverless functions for Stripe payments.",
+  "dependencies": {
+    "stripe": "^16.0.0",
+    "@supabase/supabase-js": "^2.45.0"
+  }
+}
