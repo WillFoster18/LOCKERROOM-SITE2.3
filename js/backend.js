@@ -146,11 +146,21 @@ const Backend = (() => {
     return data;
   }
 
+  async function getAllProofRuns() {
+    if (!client) return null; // signals "use local demo data" to app.js
+    const { data, error } = await client
+      .from('proof_runs')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) { console.error(error); return null; }
+    return data;
+  }
+
   return {
     isConfigured,
     signUp, signIn, signOut, getCurrentUser, onAuthChange, getAccessToken,
     getProfile, saveProfile,
     fetchListings, createListing,
-    uploadProofRun, getProofRunsForListing,
+    uploadProofRun, getProofRunsForListing, getAllProofRuns,
   };
 })();

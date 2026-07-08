@@ -85,9 +85,9 @@ async function loadListings(){
   proofOnly = listings.filter(l => l.proof);
 }
 
-function rerenderAll(){
+async function rerenderAll(){
   renderBrowse(document.querySelector('.filter-bar button.active')?.dataset.filter || 'all');
-  renderProofGrid();
+  await renderProofFeed();
   renderHomeProof();
 }
 
@@ -284,21 +284,91 @@ function renderProofCard(l, i){
   </div>`;
 }
 
-function renderProofGrid(){
-  document.getElementById('proof-grid').innerHTML = proofOnly.map((l,i)=>{
-    return `<div class="card" onclick="showDetail('${l.id}')">
-      <div class="card-img" style="background:${grad(i)}">
-        <span class="bib-tag">PROOF RUN</span>
-        <div class="play" style="width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,0.92);display:flex;align-items:center;justify-content:center;color:var(--navy);">▶</div>
+/* ---------------- Proof Runs Feed (TikTok-style, shoppable) ---------------- */
+async function renderProofFeed(){
+  const container = document.getElementById('feed-scroll');
+  if (!container) return; // not on this view yet
+
+  let entries = [];
+
+  if (Backend.isConfigured) {
+    const allRuns = await Backend.getAllProofRuns();
+    if (allRuns && allRuns.length) {
+      entries = allRuns
+        .map(run => {
+          const listing = listings.find(l => String(l.id) === String(run.listing_id));
+          return listing ? { videoUrl: run.video_url, listing } : null;
+        })
+        .filter(Boolean);
+    }
+  }
+
+  // Fall back to demo Proof Run listings (no real video yet, just a preview card)
+  // when the backend isn't configured or there's no real footage uploaded yet.
+  if (!entries.length) {
+    entries = proofOnly.map((l, i) => ({ videoUrl: null, listing: l, gradIndex: i }));
+  }
+
+  if (!entries.length) {
+    container.innerHTML = `<div class="feed-slide"><div class="feed-empty">
+      <h3>No Proof Runs yet</h3>
+      <p>Upload one from the Sell page to be the first in the feed.</p>
+    </div></div>`;
+    return;
+  }
+
+  container.innerHTML = entries.map((e, i) => renderFeedSlide(e, i)).join('');
+  setupFeedObserver();
+}
+
+function renderFeedSlide(entry, i){
+  const l = entry.listing;
+  const fit = fitFor(l);
+  const media = entry.videoUrl
+    ? `<video class="feed-video" src="${entry.videoUrl}" loop muted playsinline></video>`
+    : `<div class="feed-fallback" style="background:${grad(entry.gradIndex ?? i)}"></div>`;
+
+  return `<div class="feed-slide" data-listing-id="${l.id}">
+    ${media}
+    <div class="feed-gradient-overlay"></div>
+    ${entry.videoUrl ? `<button class="feed-mute-btn" onclick="toggleFeedMute(this)">🔇</button>` : ''}
+    <div class="feed-content">
+      <div class="feed-seller">
+        <div class="seller-avatar" style="width:30px;height:30px;font-size:12px;">${l.seller.split(' ').map(w=>w[0]).join('')}</div>
+        ${l.seller}
       </div>
-      <div class="card-body">
-        <div class="cat">${l.cat}</div>
-        <h3>${l.seller}'s Proof Run</h3>
-        <div class="meta">On the ${l.name}</div>
-        <div class="card-foot"><span class="price">$${l.price}</span>${fitChipHtml(l)}</div>
+      <div class="feed-listing-name">${l.name}</div>
+      <div class="feed-meta-row">
+        <span class="feed-price">$${l.price}</span>
+        ${fit.score != null ? `<span class="feed-fit-chip">${fit.score.toFixed(0)} Fit</span>` : ''}
       </div>
-    </div>`;
-  }).join('');
+      <div class="feed-actions">
+        <button class="btn btn-primary" onclick="showDetail('${l.id}')">Shop This Gear</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function toggleFeedMute(btn){
+  const video = btn.parentElement.querySelector('video');
+  video.muted = !video.muted;
+  btn.textContent = video.muted ? '🔇' : '🔊';
+}
+
+function setupFeedObserver(){
+  const slides = document.querySelectorAll('#feed-scroll .feed-slide');
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      const video = entry.target.querySelector('video');
+      if (!video) return;
+      if (entry.isIntersecting && entry.intersectionRatio > 0.6) {
+        video.play().catch(() => {}); // ignore autoplay rejection, e.g. before any user interaction
+      } else {
+        video.pause();
+      }
+    });
+  }, { threshold: [0, 0.6, 1] });
+  slides.forEach(s => observer.observe(s));
 }
 
 function renderHomeProof(){
