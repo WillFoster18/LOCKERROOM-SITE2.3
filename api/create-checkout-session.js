@@ -1,91 +1,118 @@
 /*
-  POST /api/create-checkout-session
-  ----------------------------------
-  Runs on the server (Vercel), not in the browser. This is where the
-  Stripe SECRET key is allowed to live — as an environment variable,
-  never in a file that ships to the browser.
+  POST /api/create-checkout-session   body: { listingId }
 
-  What it does:
-  1. Verifies who's actually asking (via their Supabase session token —
-     never trusts a buyer ID the browser just hands it).
-  2. Looks up the real listing price server-side (never trusts a price
-     the browser sends — that would let anyone buy anything for $1).
-  3. Creates a Stripe Checkout session and a matching "pending" order row.
-  4. Returns the Checkout URL for the browser to redirect to.
+  Runs on the server (Vercel). The Stripe secret key only lives here, as an
+  environment variable.
+
+  1. Verifies the buyer from their Supabase session (never trusts IDs from the browser).
+  2. Looks up the real price server-side (never trusts a price from the browser).
+  3. Checks the seller can be paid, then reserves the listing so two people
+     can't buy it at once. The reservation lapses when the Checkout session expires.
+  4. Creates the order and a Stripe Checkout session that collects a shipping address.
+
+  The money is charged to LockerRoom's Stripe account. The seller is paid later
+  (see _lib.js releaseOrder) once the buyer confirms delivery or the hold period ends.
 */
 
-const { createClient } = require('@supabase/supabase-js');
-const Stripe = require('stripe');
+const {
+  stripe, supabaseAdmin, FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM,
+  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness,
+} = require('./_lib');
 
-const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
-
-// Two Supabase clients, deliberately different:
-// - `supabaseAuth` uses the public anon key, just to verify the buyer's token.
-// - `supabaseAdmin` uses the service_role key, which bypasses RLS, so the
-//   server (not the browser) can write an order on the buyer's behalf.
-const supabaseAuth = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
-const supabaseAdmin = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+const CHECKOUT_MINUTES = 30; // Stripe's minimum session lifetime
 
 module.exports = async (req, res) => {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
+  let reservedListingId = null;
+  let createdOrderId = null;
   try {
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.replace('Bearer ', '');
-    if (!token) return res.status(401).json({ error: 'Sign in required.' });
-
-    const { data: userData, error: userError } = await supabaseAuth.auth.getUser(token);
-    if (userError || !userData?.user) return res.status(401).json({ error: 'Invalid session, please sign in again.' });
-    const buyer = userData.user;
+    const buyer = await requireUser(req);
+    if (!buyer) return res.status(401).json({ error: 'Sign in required.' });
 
     const { listingId } = req.body || {};
     if (!listingId) return res.status(400).json({ error: 'Missing listingId.' });
 
     const { data: listing, error: listingError } = await supabaseAdmin
-      .from('listings')
-      .select('*')
-      .eq('id', listingId)
-      .single();
+      .from('listings').select('*').eq('id', listingId).single();
     if (listingError || !listing) return res.status(404).json({ error: 'Listing not found.' });
     if (listing.status !== 'active') return res.status(400).json({ error: 'This listing is no longer available.' });
     if (listing.seller_id === buyer.id) return res.status(400).json({ error: "You can't buy your own listing." });
 
-    const origin = req.headers.origin || `https://${req.headers.host}`;
+    const price = Number(listing.price);
+    if (!(price >= 1)) return res.status(400).json({ error: 'This listing has an invalid price.' });
 
+    const sellerAccount = await getSellerAccount(listing.seller_id);
+    const sellerReady = sellerAccount && (await refreshSellerReadiness(sellerAccount)).ready;
+    if (!sellerReady) {
+      return res.status(400).json({ error: "This seller hasn't finished setting up payouts yet, so the item can't be bought right now." });
+    }
+
+    const { data: sellerProfile } = await supabaseAdmin
+      .from('profiles').select('is_verified_team').eq('id', listing.seller_id).maybeSingle();
+    const feeRate = sellerProfile?.is_verified_team ? FEE_RATE_TEAM : FEE_RATE_INDIVIDUAL;
+
+    // Reserve the listing (only succeeds if it's still active).
+    const { data: reserved } = await supabaseAdmin
+      .from('listings').update({ status: 'reserved' })
+      .eq('id', listing.id).eq('status', 'active')
+      .select('id').maybeSingle();
+    if (!reserved) return res.status(409).json({ error: 'Someone else is checking out this item right now.' });
+    reservedListingId = listing.id;
+
+    const { data: order, error: orderError } = await supabaseAdmin
+      .from('orders')
+      .insert({
+        listing_id: listing.id,
+        listing_name: listing.name,
+        buyer_id: buyer.id,
+        seller_id: listing.seller_id,
+        buyer_email: buyer.email,
+        amount: price,
+        currency: 'usd',
+        fee_rate: feeRate,
+        status: 'pending',
+      })
+      .select('*').single();
+    if (orderError) throw orderError;
+    createdOrderId = order.id;
+
+    const origin = siteOrigin(req);
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
-      payment_method_types: ['card'],
       line_items: [{
         price_data: {
           currency: 'usd',
-          product_data: { name: listing.name },
-          unit_amount: Math.round(Number(listing.price) * 100),
+          product_data: { name: listing.name, description: listing.meta || undefined },
+          unit_amount: Math.round(price * 100),
         },
         quantity: 1,
       }],
+      customer_email: buyer.email,
+      shipping_address_collection: { allowed_countries: ['US', 'CA'] },
+      payment_intent_data: {
+        metadata: { orderId: order.id, listingId: listing.id },
+      },
+      expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_MINUTES * 60,
       success_url: `${origin}/?checkout=success`,
       cancel_url: `${origin}/?checkout=cancel`,
-      metadata: {
-        listingId: listing.id,
-        buyerId: buyer.id,
-        sellerId: listing.seller_id,
-      },
+      metadata: { orderId: order.id, listingId: listing.id, buyerId: buyer.id, sellerId: listing.seller_id },
     });
 
-    await supabaseAdmin.from('orders').insert({
-      listing_id: listing.id,
-      buyer_id: buyer.id,
-      seller_id: listing.seller_id,
-      amount: listing.price,
-      status: 'pending',
-      stripe_checkout_session_id: session.id,
-    });
+    await supabaseAdmin.from('orders')
+      .update({ stripe_checkout_session_id: session.id })
+      .eq('id', order.id);
 
     return res.status(200).json({ url: session.url });
   } catch (err) {
     console.error(err);
+    if (createdOrderId) {
+      await supabaseAdmin.from('orders').update({ status: 'cancelled' }).eq('id', createdOrderId).eq('status', 'pending');
+    }
+    if (reservedListingId) {
+      await supabaseAdmin.from('listings').update({ status: 'active' })
+        .eq('id', reservedListingId).eq('status', 'reserved');
+    }
     return res.status(500).json({ error: 'Something went wrong creating checkout.' });
   }
 };

@@ -1,0 +1,80 @@
+/*
+  GET  /api/orders                       → { purchases: [...], sales: [...] } for the signed-in user
+  POST /api/orders  body: { orderId, action, ... }
+       action 'ship'    (seller)  { carrier, trackingNumber } → marks shipped, starts the hold timer
+       action 'confirm' (buyer)                                → buyer got it as described; pays the seller now
+       action 'problem' (buyer)   { note }                     → freezes the payout for LockerRoom to review
+*/
+
+const {
+  supabaseAdmin, AUTO_RELEASE_DAYS_AFTER_SHIPPING, requireUser, releaseOrder,
+} = require('./_lib');
+
+const PUBLIC_FIELDS = 'id, listing_id, listing_name, amount, currency, fee_rate, status, shipping, tracking_carrier, tracking_number, problem_note, shipped_at, release_at, released_at, transfer_amount, transfer_currency, created_at, buyer_id, seller_id, buyer_email';
+
+module.exports = async (req, res) => {
+  try {
+    const user = await requireUser(req);
+    if (!user) return res.status(401).json({ error: 'Sign in required.' });
+
+    if (req.method === 'GET') {
+      const visible = ['paid', 'shipped', 'releasing', 'released', 'problem', 'refunded'];
+      const [purchases, sales] = await Promise.all([
+        supabaseAdmin.from('orders').select(PUBLIC_FIELDS).eq('buyer_id', user.id).in('status', visible).order('created_at', { ascending: false }),
+        supabaseAdmin.from('orders').select(PUBLIC_FIELDS).eq('seller_id', user.id).in('status', visible).order('created_at', { ascending: false }),
+      ]);
+      // Buyers don't need the seller's payout details; sellers need the shipping address.
+      const strip = (o, keys) => { const c = { ...o }; keys.forEach(k => delete c[k]); return c; };
+      return res.status(200).json({
+        purchases: (purchases.data || []).map(o => strip(o, ['transfer_amount', 'transfer_currency', 'fee_rate', 'buyer_email'])),
+        sales: sales.data || [],
+      });
+    }
+
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+    const { orderId, action, carrier, trackingNumber, note } = req.body || {};
+    const { data: order } = await supabaseAdmin.from('orders').select('*').eq('id', orderId).maybeSingle();
+    if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+    if (action === 'ship') {
+      if (order.seller_id !== user.id) return res.status(403).json({ error: 'Only the seller can mark this shipped.' });
+      if (order.status !== 'paid') return res.status(400).json({ error: 'This order can’t be marked shipped right now.' });
+      if (!trackingNumber) return res.status(400).json({ error: 'Add a tracking number so the buyer can follow the package.' });
+      const shippedAt = new Date();
+      const releaseAt = new Date(shippedAt.getTime() + AUTO_RELEASE_DAYS_AFTER_SHIPPING * 24 * 60 * 60 * 1000);
+      await supabaseAdmin.from('orders').update({
+        status: 'shipped',
+        tracking_carrier: String(carrier || '').slice(0, 60),
+        tracking_number: String(trackingNumber).slice(0, 80),
+        shipped_at: shippedAt.toISOString(),
+        release_at: releaseAt.toISOString(),
+        updated_at: shippedAt.toISOString(),
+      }).eq('id', order.id).eq('status', 'paid');
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'confirm') {
+      if (order.buyer_id !== user.id) return res.status(403).json({ error: 'Only the buyer can confirm delivery.' });
+      const result = await releaseOrder(order.id, ['shipped', 'paid']);
+      if (!result.ok) return res.status(400).json({ error: result.reason });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'problem') {
+      if (order.buyer_id !== user.id) return res.status(403).json({ error: 'Only the buyer can report a problem.' });
+      const { data: updated } = await supabaseAdmin.from('orders').update({
+        status: 'problem',
+        problem_note: String(note || 'Buyer reported a problem.').slice(0, 1000),
+        updated_at: new Date().toISOString(),
+      }).eq('id', order.id).in('status', ['paid', 'shipped']).select('id').maybeSingle();
+      if (!updated) return res.status(400).json({ error: 'This order can’t be reported right now.' });
+      return res.status(200).json({ ok: true });
+    }
+
+    return res.status(400).json({ error: 'Unknown action.' });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'Something went wrong with this order.' });
+  }
+};

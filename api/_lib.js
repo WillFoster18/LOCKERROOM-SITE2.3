@@ -1,0 +1,135 @@
+/*
+  Shared server helpers for the /api functions. Files starting with "_" are
+  not exposed as routes by Vercel.
+
+  Required environment variables (set in Vercel → Settings → Environment Variables):
+    STRIPE_SECRET_KEY            sk_test_... (sandbox) or sk_live_... (live)
+    STRIPE_WEBHOOK_SECRET        whsec_... for the /api/webhook endpoint
+    SUPABASE_URL                 https://<project>.supabase.co
+    SUPABASE_ANON_KEY            public anon key
+    SUPABASE_SERVICE_ROLE_KEY    service role key (server only, never in the browser)
+    CRON_SECRET                  any long random string; Vercel sends it to /api/release-due
+*/
+
+const { createClient } = require('@supabase/supabase-js');
+const Stripe = require('stripe');
+
+const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
+const supabaseAuth = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
+const supabaseAdmin = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+
+// LockerRoom's cut of each sale.
+const FEE_RATE_INDIVIDUAL = 0.09;
+const FEE_RATE_TEAM = 0.05;
+
+// After the seller marks an order shipped, the buyer has this long to confirm
+// receipt or report a problem. If they do neither, the seller is paid automatically.
+// (Allows ~7 days for shipping plus a 3-day inspection window.)
+const AUTO_RELEASE_DAYS_AFTER_SHIPPING = 10;
+
+const SELLER_COUNTRIES = ['US', 'CA'];
+
+async function requireUser(req) {
+  const token = (req.headers.authorization || '').replace('Bearer ', '');
+  if (!token) return null;
+  const { data, error } = await supabaseAuth.auth.getUser(token);
+  if (error || !data?.user) return null;
+  return data.user;
+}
+
+function siteOrigin(req) {
+  return req.headers.origin || `https://${req.headers.host}`;
+}
+
+async function getSellerAccount(userId) {
+  const { data } = await supabaseAdmin
+    .from('seller_accounts')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle();
+  return data || null;
+}
+
+// Asks Stripe whether the connected account can receive transfers, and caches the answer.
+async function refreshSellerReadiness(sellerAccount) {
+  const account = await stripe.accounts.retrieve(sellerAccount.stripe_account_id);
+  const ready = account.capabilities?.transfers === 'active' && !!account.details_submitted;
+  if (ready !== sellerAccount.payouts_ready) {
+    await supabaseAdmin
+      .from('seller_accounts')
+      .update({ payouts_ready: ready, updated_at: new Date().toISOString() })
+      .eq('user_id', sellerAccount.user_id);
+  }
+  return { ready, account };
+}
+
+/*
+  Pays the seller for an order. Safe to call more than once: the conditional
+  status update means only one caller wins, and the Stripe idempotency key
+  stops a duplicate transfer if a retry happens after a crash.
+*/
+async function releaseOrder(orderId, fromStatuses = ['shipped']) {
+  const { data: current } = await supabaseAdmin
+    .from('orders').select('status').eq('id', orderId).maybeSingle();
+  if (!current || !fromStatuses.includes(current.status)) {
+    return { ok: false, reason: 'Order is not in a releasable state.' };
+  }
+  const originalStatus = current.status;
+
+  const { data: claimed } = await supabaseAdmin
+    .from('orders')
+    .update({ status: 'releasing', updated_at: new Date().toISOString() })
+    .eq('id', orderId)
+    .eq('status', originalStatus)
+    .select('*')
+    .maybeSingle();
+  if (!claimed) return { ok: false, reason: 'Order is already being processed.' };
+
+  try {
+    const sellerAccount = await getSellerAccount(claimed.seller_id);
+    if (!sellerAccount) throw new Error('Seller has no payout account.');
+
+    // Transfer in the currency the charge actually settled in (a Canadian
+    // platform may settle USD card payments in CAD).
+    const charge = await stripe.charges.retrieve(claimed.stripe_charge_id, { expand: ['balance_transaction'] });
+    const bt = charge.balance_transaction;
+    const gross = bt.amount;                // settled amount, before Stripe fees, in minor units
+    const transferAmount = Math.floor(gross * (1 - Number(claimed.fee_rate)));
+
+    const transfer = await stripe.transfers.create({
+      amount: transferAmount,
+      currency: bt.currency,
+      destination: sellerAccount.stripe_account_id,
+      source_transaction: claimed.stripe_charge_id,
+      metadata: { orderId: claimed.id, listingId: claimed.listing_id || '' },
+    }, { idempotencyKey: `release-${claimed.id}` });
+
+    await supabaseAdmin
+      .from('orders')
+      .update({
+        status: 'released',
+        stripe_transfer_id: transfer.id,
+        transfer_amount: transferAmount,
+        transfer_currency: bt.currency,
+        released_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', claimed.id);
+    return { ok: true };
+  } catch (err) {
+    console.error('Release failed for order', orderId, err);
+    // Put it back so it can be retried (next cron run or another confirm).
+    await supabaseAdmin
+      .from('orders')
+      .update({ status: originalStatus, updated_at: new Date().toISOString() })
+      .eq('id', claimed.id)
+      .eq('status', 'releasing');
+    return { ok: false, reason: 'Payout failed; it will be retried.' };
+  }
+}
+
+module.exports = {
+  stripe, supabaseAdmin,
+  FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM, AUTO_RELEASE_DAYS_AFTER_SHIPPING, SELLER_COUNTRIES,
+  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, releaseOrder,
+};

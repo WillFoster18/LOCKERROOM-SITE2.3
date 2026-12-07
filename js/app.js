@@ -40,6 +40,8 @@ let proofOnly = listings.filter(l => l.proof);
 let currentUser = null;     // Supabase user, or null if signed out / backend not configured
 let currentProfile = null;  // racer profile, from Supabase or localStorage depending on mode
 let pendingProofFile = null; // file staged in the sell form before the listing exists yet
+let pendingViewAfterInit = null;  // e.g. 'orders' after returning from Stripe
+let pendingPayoutsRefresh = false; // Stripe onboarding link expired; make a new one
 
 /* ---------------- Boot sequence ---------------- */
 async function init(){
@@ -57,6 +59,8 @@ async function init(){
   updateAuthNav();
   updateProfileBadge();
   rerenderAll();
+  if (pendingPayoutsRefresh && currentUser) { startPayoutOnboarding(); return; }
+  if (pendingViewAfterInit && currentUser) switchView(pendingViewAfterInit);
 }
 
 async function loadListings(){
@@ -223,6 +227,8 @@ function updateAuthNav(){
   if (!label) return;
   if (!Backend.isConfigured) { label.textContent = 'Sign In'; return; }
   label.textContent = currentUser ? `Sign Out (${currentUser.email})` : 'Sign In';
+  const ordersNav = document.getElementById('orders-nav');
+  if (ordersNav) ordersNav.style.display = currentUser ? '' : 'none';
 }
 
 /* ---------------- Fit Confidence (live, via FitConfidence engine) ---------------- */
@@ -483,12 +489,20 @@ function checkCheckoutRedirect(){
   const params = new URLSearchParams(window.location.search);
   const checkout = params.get('checkout');
   if (checkout === 'success') {
-    alert('Payment complete. Thanks for your order!');
+    alert('Payment complete. Thanks for your order! You can track it under My Orders.');
+    pendingViewAfterInit = 'orders';
   } else if (checkout === 'cancel') {
-    alert('Checkout was cancelled — no payment was made.');
+    alert('Checkout was cancelled — no payment was made. The item stays reserved for up to 30 minutes, then goes back on sale.');
   }
-  if (checkout) {
+  const payouts = params.get('payouts');
+  if (payouts === 'return') {
+    pendingViewAfterInit = 'orders';
+  } else if (payouts === 'refresh') {
+    pendingPayoutsRefresh = true;
+  }
+  if (checkout || payouts) {
     params.delete('checkout');
+    params.delete('payouts');
     const newUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '');
     window.history.replaceState({}, '', newUrl);
   }
@@ -516,6 +530,14 @@ async function handleListingSubmit(event){
   if (!currentUser) {
     alert('Sign in first so the listing can be attached to your account.');
     openAuthModal();
+    return;
+  }
+
+  const payoutStatus = await getPayoutStatus();
+  if (!payoutStatus || !payoutStatus.ready) {
+    if (confirm('Before you list gear, set up payouts so you can get paid when it sells. It takes a few minutes on Stripe. Set up payouts now?')) {
+      switchView('orders');
+    }
     return;
   }
 
@@ -562,6 +584,166 @@ async function handleListingSubmit(event){
   }
 }
 
+/* ---------------- Payouts & orders ---------------- */
+async function api(path, options = {}){
+  const token = await Backend.getAccessToken();
+  const res = await fetch(path, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`, ...(options.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Request failed.');
+  return data;
+}
+
+async function getPayoutStatus(){
+  try { return await api('/api/payouts', { method: 'POST', body: JSON.stringify({ action: 'status' }) }); }
+  catch (e) { console.error(e); return null; }
+}
+
+async function startPayoutOnboarding(){
+  const countryEl = document.getElementById('payout-country');
+  const country = countryEl ? countryEl.value : undefined;
+  try {
+    const { url } = await api('/api/payouts', { method: 'POST', body: JSON.stringify({ action: 'onboard', country }) });
+    window.location.href = url;
+  } catch (e) { alert(e.message); switchView('orders'); }
+}
+
+async function openPayoutDashboard(){
+  try {
+    const { url } = await api('/api/payouts', { method: 'POST', body: JSON.stringify({ action: 'dashboard' }) });
+    window.open(url, '_blank', 'noopener');
+  } catch (e) { alert(e.message); }
+}
+
+function esc(v){ return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fmtDate(iso){ return iso ? new Date(iso).toLocaleDateString(undefined, { month:'short', day:'numeric', year:'numeric' }) : ''; }
+function money(amount, currency='usd'){ return `${Number(amount).toLocaleString(undefined,{style:'currency',currency:currency.toUpperCase()})}`; }
+
+const STATUS_LABELS = {
+  paid:      ['Paid, waiting to ship', 'warn'],
+  shipped:   ['Shipped', 'warn'],
+  releasing: ['Paying seller', 'warn'],
+  released:  ['Complete', 'good'],
+  problem:   ['Problem reported', 'bad'],
+  refunded:  ['Refunded', 'bad'],
+};
+function statusChip(status){
+  const [label, cls] = STATUS_LABELS[status] || [status, ''];
+  return `<span class="order-status ${cls}">${esc(label)}</span>`;
+}
+
+function renderPayoutsPanel(status){
+  const el = document.getElementById('payouts-panel');
+  if (!status) { el.innerHTML = `<p class="muted">Couldn't load payout status. Try again in a moment.</p>`; return; }
+  if (status.ready) {
+    el.innerHTML = `<p><b>Payouts are set up.</b> When your gear sells and the buyer confirms delivery, the money goes to your bank through Stripe.</p>
+      <div class="payouts-row"><button class="btn btn-dark" onclick="openPayoutDashboard()">View payouts on Stripe</button></div>`;
+  } else if (status.connected) {
+    el.innerHTML = `<p><b>Payout setup isn't finished.</b> Stripe still needs a few details before you can get paid.</p>
+      <div class="payouts-row"><button class="btn btn-primary" onclick="startPayoutOnboarding()">Finish payout setup</button></div>`;
+  } else {
+    el.innerHTML = `<p>To sell on LockerRoom, connect a bank account through Stripe. LockerRoom keeps a 9% fee (5% for verified teams) and you get the rest.</p>
+      <div class="payouts-row">
+        <label for="payout-country" style="margin:0;">Your bank is in</label>
+        <select id="payout-country"><option value="US">United States</option><option value="CA">Canada</option></select>
+        <button class="btn btn-primary" onclick="startPayoutOnboarding()">Set up payouts</button>
+      </div>`;
+  }
+}
+
+function shipTo(o){
+  const s = o.shipping; if (!s) return '';
+  const a = s.address || {};
+  return `<div><b>Ship to:</b> ${esc(s.name)}, ${esc([a.line1, a.line2, a.city, a.state, a.postal_code, a.country].filter(Boolean).join(', '))}</div>`;
+}
+function tracking(o){
+  return o.tracking_number ? `<div><b>Tracking:</b> ${esc(o.tracking_carrier)} ${esc(o.tracking_number)}</div>` : '';
+}
+
+function renderPurchase(o){
+  let actions = '';
+  if (o.status === 'paid' || o.status === 'shipped') {
+    actions = `<div class="order-actions">
+      <button class="btn btn-primary" onclick="orderAction('${o.id}','confirm')">It arrived as described</button>
+      <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="reportProblem('${o.id}')">Report a problem</button>
+    </div>`;
+  }
+  const hold = o.status === 'shipped' && o.release_at
+    ? `<div>If you don't confirm or report a problem by ${fmtDate(o.release_at)}, the seller is paid automatically.</div>` : '';
+  return `<div class="order-row"><div>
+      ${statusChip(o.status)}
+      <h4>${esc(o.listing_name)}</h4>
+      <div class="order-meta">
+        <div>${money(o.amount, o.currency)} · Ordered ${fmtDate(o.created_at)}</div>
+        ${tracking(o)}${hold}
+        ${o.problem_note ? `<div><b>Problem:</b> ${esc(o.problem_note)}</div>` : ''}
+      </div>
+    </div>${actions}</div>`;
+}
+
+function renderSale(o){
+  let actions = '';
+  if (o.status === 'paid') {
+    actions = `<div class="order-actions">
+      <input id="carrier-${o.id}" placeholder="Carrier (e.g. UPS)">
+      <input id="tracking-${o.id}" placeholder="Tracking number">
+      <button class="btn btn-primary" onclick="markShipped('${o.id}')">Mark shipped</button>
+    </div>`;
+  }
+  const payout = o.status === 'released' && o.transfer_amount
+    ? `<div><b>Paid to you:</b> ${money(o.transfer_amount / 100, o.transfer_currency || 'usd')} on ${fmtDate(o.released_at)}</div>`
+    : `<div>You'll receive the sale price minus LockerRoom's ${Math.round(Number(o.fee_rate) * 100)}% fee.</div>`;
+  const hold = o.status === 'shipped' && o.release_at
+    ? `<div>Payment releases when the buyer confirms delivery, or automatically on ${fmtDate(o.release_at)}.</div>` : '';
+  return `<div class="order-row"><div>
+      ${statusChip(o.status)}
+      <h4>${esc(o.listing_name)}</h4>
+      <div class="order-meta">
+        <div>${money(o.amount, o.currency)} · Sold ${fmtDate(o.created_at)}</div>
+        ${o.status === 'paid' || o.status === 'shipped' ? shipTo(o) : ''}
+        ${tracking(o)}${payout}${hold}
+        ${o.problem_note ? `<div><b>Problem:</b> ${esc(o.problem_note)}. LockerRoom will be in touch.</div>` : ''}
+      </div>
+    </div>${actions}</div>`;
+}
+
+async function loadOrdersView(){
+  if (!currentUser) { openAuthModal(); return; }
+  const [status, orders] = await Promise.all([
+    getPayoutStatus(),
+    api('/api/orders').catch(e => { console.error(e); return null; }),
+  ]);
+  renderPayoutsPanel(status);
+  const pEl = document.getElementById('purchases-list');
+  const sEl = document.getElementById('sales-list');
+  if (!orders) { pEl.innerHTML = sEl.innerHTML = `<p class="muted">Couldn't load orders. Try again in a moment.</p>`; return; }
+  pEl.innerHTML = orders.purchases.length ? orders.purchases.map(renderPurchase).join('') : `<p class="muted">No purchases yet.</p>`;
+  sEl.innerHTML = orders.sales.length ? orders.sales.map(renderSale).join('') : `<p class="muted">No sales yet.</p>`;
+}
+
+async function orderAction(orderId, action, extra = {}){
+  if (action === 'confirm' && !confirm('Confirm the gear arrived as described? This pays the seller and can\'t be undone.')) return;
+  try {
+    await api('/api/orders', { method: 'POST', body: JSON.stringify({ orderId, action, ...extra }) });
+    await loadOrdersView();
+  } catch (e) { alert(e.message); }
+}
+
+function reportProblem(orderId){
+  const note = prompt('What went wrong? (For example: not as described, damaged, never arrived.) LockerRoom will hold the seller\'s payment and contact you.');
+  if (note === null) return;
+  orderAction(orderId, 'problem', { note });
+}
+
+function markShipped(orderId){
+  const carrier = document.getElementById(`carrier-${orderId}`).value.trim();
+  const trackingNumber = document.getElementById(`tracking-${orderId}`).value.trim();
+  if (!trackingNumber) { alert('Add a tracking number first.'); return; }
+  orderAction(orderId, 'ship', { carrier, trackingNumber });
+}
+
 /* ---------------- View switching ---------------- */
 function switchView(name){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
@@ -570,6 +752,7 @@ function switchView(name){
     b.classList.toggle('active', b.dataset.view===name);
   });
   window.scrollTo({top:0, behavior:'instant'});
+  if (name === 'orders') loadOrdersView();
 }
 
 document.querySelectorAll('[data-view]').forEach(el=>{

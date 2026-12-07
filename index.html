@@ -31,6 +31,7 @@
       <button data-view="browse" class="navbtn">Browse</button>
       <button data-view="proof" class="navbtn">Proof Runs</button>
       <button data-view="sell" class="navbtn">Sell</button>
+      <button data-view="orders" class="navbtn" id="orders-nav" style="display:none;">My Orders</button>
       <button onclick="openProfileModal()"><span id="profile-nav-label">Set Up Racer Profile</span></button>
       <button onclick="openAuthModal()"><span id="auth-nav-label">Sign In</span></button>
     </nav>
@@ -342,6 +343,33 @@
   </section>
 </div>
 
+<!-- ============ MY ORDERS ============ -->
+<div class="view" id="view-orders">
+  <section style="padding-top:44px;">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Your account</div>
+        <h2>My Orders</h2>
+      </div>
+
+      <div class="orders-block">
+        <h3>Payouts</h3>
+        <div id="payouts-panel" class="orders-panel"><p class="muted">Loading…</p></div>
+      </div>
+
+      <div class="orders-block">
+        <h3>Purchases</h3>
+        <div id="purchases-list" class="orders-list"><p class="muted">Loading…</p></div>
+      </div>
+
+      <div class="orders-block">
+        <h3>Sales</h3>
+        <div id="sales-list" class="orders-list"><p class="muted">Loading…</p></div>
+      </div>
+    </div>
+  </section>
+</div>
+
 <!-- ============ BROWSE ============ -->
 <div class="view" id="view-browse">
   <section style="padding-top:44px;">
@@ -390,7 +418,7 @@
       <div class="steps3">
         <div class="step-card"><div class="n">STEP 01</div><h3>Add the specs</h3><p>Brand, model, size, flex or last width, and honest wear condition. This feeds the Fit Confidence engine for every buyer who views it.</p></div>
         <div class="step-card"><div class="n">STEP 02</div><h3>Add a Proof Run</h3><p>Upload a short clip of the gear being raced or trained on. Optional, but listings with Proof Runs sell faster and build buyer trust.</p></div>
-        <div class="step-card"><div class="n">STEP 03</div><h3>Ship &amp; get paid</h3><p>We handle cross-border US/Canada shipping labels and hold payment until the buyer confirms fit and condition.</p></div>
+        <div class="step-card"><div class="n">STEP 03</div><h3>Ship &amp; get paid</h3><p>Ship to the buyer and add tracking. LockerRoom holds the payment until the buyer confirms the gear arrived as described, then pays you through Stripe.</p></div>
       </div>
 
       <div class="fit-panel" style="margin-top:32px; grid-template-columns:1fr; gap:20px;">

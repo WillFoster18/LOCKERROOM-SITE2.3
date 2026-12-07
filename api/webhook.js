@@ -1,25 +1,23 @@
 /*
   POST /api/webhook
-  -------------------
-  Stripe calls this endpoint directly (not your browser) when a payment
-  actually completes. This is the one source of truth for "did this
-  order really get paid" — never trust the browser redirecting to a
-  success page as proof of payment, since anyone could visit that URL
-  directly without paying anything.
 
-  Setup note: this route needs the RAW request body to verify Stripe's
-  signature, so body parsing is disabled below — don't remove that.
+  Stripe calls this endpoint directly when something happens to a payment.
+  It's the only source of truth for "was this order really paid": the
+  browser's redirect to ?checkout=success proves nothing.
+
+  Events handled (select these when creating the webhook in Stripe):
+    checkout.session.completed   → order paid, listing sold
+    checkout.session.expired     → order cancelled, listing back on sale
+    charge.refunded              → order refunded
+    charge.dispute.created       → order flagged as a problem (seller payout held)
+
+  This route needs the RAW request body to verify Stripe's signature, so body
+  parsing is disabled below. Don't remove that.
 */
 
-const { createClient } = require('@supabase/supabase-js');
-const Stripe = require('stripe');
+const { stripe, supabaseAdmin } = require('./_lib');
 
-const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
-const supabaseAdmin = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
-
-module.exports.config = {
-  api: { bodyParser: false },
-};
+module.exports.config = { api: { bodyParser: false } };
 
 function readRawBody(req) {
   return new Promise((resolve, reject) => {
@@ -30,35 +28,88 @@ function readRawBody(req) {
   });
 }
 
+const now = () => new Date().toISOString();
+
+async function onCheckoutCompleted(session) {
+  if (session.payment_status !== 'paid') return;
+  const orderId = session.metadata?.orderId;
+  if (!orderId) return;
+
+  const paymentIntent = await stripe.paymentIntents.retrieve(session.payment_intent);
+  const shipping = session.collected_information?.shipping_details || session.shipping_details || null;
+
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .update({
+      status: 'paid',
+      stripe_payment_intent_id: paymentIntent.id,
+      stripe_charge_id: paymentIntent.latest_charge,
+      shipping,
+      buyer_email: session.customer_details?.email || undefined,
+      updated_at: now(),
+    })
+    .eq('id', orderId)
+    .in('status', ['pending', 'cancelled']) // cancelled: paid just as the session expired
+    .select('listing_id')
+    .maybeSingle();
+
+  if (order?.listing_id) {
+    await supabaseAdmin.from('listings').update({ status: 'sold' }).eq('id', order.listing_id);
+  }
+}
+
+async function onCheckoutExpired(session) {
+  const orderId = session.metadata?.orderId;
+  if (!orderId) return;
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .update({ status: 'cancelled', updated_at: now() })
+    .eq('id', orderId).eq('status', 'pending')
+    .select('listing_id').maybeSingle();
+  if (order?.listing_id) {
+    await supabaseAdmin.from('listings').update({ status: 'active' })
+      .eq('id', order.listing_id).eq('status', 'reserved');
+  }
+}
+
+async function onChargeRefunded(charge) {
+  if (!charge.refunded) return; // partial refunds are handled manually
+  await supabaseAdmin.from('orders')
+    .update({ status: 'refunded', updated_at: now() })
+    .eq('stripe_charge_id', charge.id)
+    .neq('status', 'released');
+}
+
+async function onDisputeCreated(dispute) {
+  await supabaseAdmin.from('orders')
+    .update({ status: 'problem', problem_note: `Card dispute opened: ${dispute.reason}`, updated_at: now() })
+    .eq('stripe_charge_id', dispute.charge)
+    .in('status', ['paid', 'shipped']);
+}
+
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).end();
 
-  const signature = req.headers['stripe-signature'];
   let event;
-
   try {
     const rawBody = await readRawBody(req);
-    event = stripe.webhooks.constructEvent(rawBody, signature, process.env.STRIPE_WEBHOOK_SECRET);
+    event = stripe.webhooks.constructEvent(rawBody, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET);
   } catch (err) {
     console.error('Webhook signature verification failed:', err.message);
     return res.status(400).send(`Webhook Error: ${err.message}`);
   }
 
-  if (event.type === 'checkout.session.completed') {
-    const session = event.data.object;
-
-    await supabaseAdmin
-      .from('orders')
-      .update({ status: 'paid' })
-      .eq('stripe_checkout_session_id', session.id);
-
-    const listingId = session.metadata?.listingId;
-    if (listingId) {
-      await supabaseAdmin
-        .from('listings')
-        .update({ status: 'sold' })
-        .eq('id', listingId);
+  try {
+    switch (event.type) {
+      case 'checkout.session.completed': await onCheckoutCompleted(event.data.object); break;
+      case 'checkout.session.expired':   await onCheckoutExpired(event.data.object); break;
+      case 'charge.refunded':            await onChargeRefunded(event.data.object); break;
+      case 'charge.dispute.created':     await onDisputeCreated(event.data.object); break;
+      default: break;
     }
+  } catch (err) {
+    console.error('Webhook handler error:', event.type, err);
+    return res.status(500).json({ error: 'Handler failed; Stripe will retry.' });
   }
 
   res.status(200).json({ received: true });
