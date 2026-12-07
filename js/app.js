@@ -171,7 +171,7 @@ function updateProfileBadge(){
 /* ---------------- Auth ---------------- */
 function openAuthModal(){
   if (!Backend.isConfigured) {
-    alert("The backend isn't connected yet — accounts will work once js/config.js has your Supabase project details. Until then, everything runs locally in this browser.");
+    alert("Sign-in is temporarily unavailable. Please try again later.");
     return;
   }
   if (currentUser) {
@@ -221,7 +221,7 @@ async function handleSignOut(){
 function updateAuthNav(){
   const label = document.getElementById('auth-nav-label');
   if (!label) return;
-  if (!Backend.isConfigured) { label.textContent = 'Sign In (needs backend)'; return; }
+  if (!Backend.isConfigured) { label.textContent = 'Sign In'; return; }
   label.textContent = currentUser ? `Sign Out (${currentUser.email})` : 'Sign In';
 }
 
@@ -250,10 +250,12 @@ function fitChipHtml(listing){
 /* ---------------- Render helpers ---------------- */
 function grad(i){ return gradients[i % gradients.length]; }
 
+function isSample(l){ return String(l.id).startsWith('demo-'); }
+
 function renderCard(l, i){
   return `<div class="card" onclick="showDetail('${l.id}')">
     <div class="card-img" style="background:${grad(i)}">
-      <span class="bib-tag">BIB ${l.bib}</span>${l.name.split(' ').slice(0,2).join(' ')}
+      <span class="bib-tag">BIB ${l.bib}</span>${isSample(l) ? `<span class="sample-tag">Sample</span>` : ''}${l.name.split(' ').slice(0,2).join(' ')}
     </div>
     <div class="card-body">
       <div class="cat">${l.cat}</div>
@@ -337,7 +339,7 @@ function renderFeedSlide(entry, i){
         <div class="seller-avatar" style="width:30px;height:30px;font-size:12px;">${l.seller.split(' ').map(w=>w[0]).join('')}</div>
         ${l.seller}
       </div>
-      <div class="feed-listing-name">${l.name}</div>
+      <div class="feed-listing-name">${l.name}${isSample(l) ? ' <span class="sample-tag" style="position:static; vertical-align:middle;">Sample</span>' : ''}</div>
       <div class="feed-meta-row">
         <span class="feed-price">$${l.price}</span>
         ${fit.score != null ? `<span class="feed-fit-chip">${fit.score.toFixed(0)} Fit</span>` : ''}
@@ -425,8 +427,10 @@ async function showDetail(id){
       </ul>
       ${fitCardBlock}
       <div class="detail-actions">
-        <button class="btn btn-primary" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price}</button>
-        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="alert('Prototype — messaging isn\\'t wired up yet.')">Message Seller</button>
+        ${isSample(l)
+          ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Sample listing, not for sale</button>`
+          : `<button class="btn btn-primary" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price}</button>`}
+        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="alert('Messaging sellers is coming soon.')">Message Seller</button>
       </div>
     </div>
   `;
@@ -448,7 +452,7 @@ async function showDetail(id){
 /* ---------------- Checkout (Stripe) ---------------- */
 async function handleBuyNow(listingId){
   if (!Backend.isConfigured) {
-    alert('The backend isn\'t connected yet — see README for setup.');
+    alert('Checkout is temporarily unavailable. Please try again later.');
     return;
   }
   if (!currentUser) {
@@ -479,7 +483,7 @@ function checkCheckoutRedirect(){
   const params = new URLSearchParams(window.location.search);
   const checkout = params.get('checkout');
   if (checkout === 'success') {
-    alert('Payment complete! The seller has been notified. (This confirmation is a placeholder — a real order confirmation page is a nice next step.)');
+    alert('Payment complete. Thanks for your order!');
   } else if (checkout === 'cancel') {
     alert('Checkout was cancelled — no payment was made.');
   }
@@ -506,7 +510,7 @@ async function handleListingSubmit(event){
   event.preventDefault();
 
   if (!Backend.isConfigured) {
-    alert('This is a prototype — connect the backend (see README) to make listings real. Once it is, this form actually publishes.');
+    alert('Listing is temporarily unavailable. Please try again later.');
     return;
   }
   if (!currentUser) {

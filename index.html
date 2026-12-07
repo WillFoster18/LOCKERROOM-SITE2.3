@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/styles.css">
+<link rel="stylesheet" href="css/pages.css">
 <link rel="icon" type="image/png" href="assets/lockerroom-icon-512.png">
 </head>
 <body>
@@ -44,7 +45,7 @@
       <h3>Your Racer Profile</h3>
       <button class="modal-close" onclick="closeProfileModal()" aria-label="Close">&times;</button>
     </div>
-    <p class="modal-sub">This feeds the Fit Confidence engine — the more you fill in, the more listings it can score for you. Stored only in your browser for this prototype.</p>
+    <p class="modal-sub">This feeds the Fit Confidence engine — the more you fill in, the more listings it can score for you. Saved to your account when you're signed in, or on this device if you're not.</p>
     <form onsubmit="submitProfile(event)">
       <div class="modal-grid">
         <div>
@@ -121,7 +122,7 @@
         </div>
       </div>
       <div class="board">
-        <div class="board-head"><span>Recent Listings</span><span>Fit Score</span></div>
+        <div class="board-head"><span>Example Listings</span><span>Fit Score</span></div>
         <div class="board-row"><div class="bib-num">04</div><div class="board-item"><b>Atomic Redster S9 165cm</b><span>GS · FIS Homologated</span></div><div class="board-score">92.4<small>FIT</small></div></div>
         <div class="board-row"><div class="bib-num">11</div><div class="board-item"><b>Spyder Race Suit, Men's M</b><span>Slalom · 2024</span></div><div class="board-score">88.1<small>FIT</small></div></div>
         <div class="board-row"><div class="bib-num">23</div><div class="board-item"><b>Lange RS 130 Boots</b><span>26.5 · 97mm Last</span></div><div class="board-score">95.7<small>FIT</small></div></div>
@@ -205,6 +206,140 @@
       </table>
     </div>
   </section>
+
+  <section style="background:var(--white); border-top:1px solid var(--snow-2);">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Built by racers</div>
+        <h2>Meet the team.</h2>
+      </div>
+        <div class="team-grid">
+          <div class="team-card">
+            <div class="team-avatar">WF</div>
+            <div>
+              <h3>Will Foster</h3>
+              <div class="team-role">Founder &amp; CEO</div>
+              <p>Will started LockerRoom to get racers out of group-chat gear deals. He builds the product and leads LockerRoom's work with NCAA ski programs.</p>
+            </div>
+          </div>
+          <div class="team-card">
+            <div class="team-avatar">HP</div>
+            <div>
+              <h3>Henry Podivinsky</h3>
+              <div class="team-role">Co-Founder &amp; Head of Marketing</div>
+              <p>Henry leads marketing, merchandise, and partnerships with national teams, academies, and programs beyond the NCAA.</p>
+            </div>
+          </div>
+        </div>
+      <div style="margin-top:26px;"><button class="btn btn-dark" data-view="about">About LockerRoom</button></div>
+    </div>
+  </section>
+</div>
+
+<!-- ============ ABOUT & TEAM ============ -->
+<div class="view" id="view-about">
+  <div class="sell-hero">
+    <div class="wrap">
+      <h1>Built by racers, for racers.</h1>
+      <p>LockerRoom is a marketplace for competitive ski racing gear. We built it because buying and selling race gear through group chats and general resale sites was slow, risky, and expensive.</p>
+    </div>
+  </div>
+  <section>
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">What we're building</div>
+        <h2>Resale that understands race gear.</h2>
+        <p>Race skis, boots, and suits are specific: length, radius, flex, last width, and cut all matter. LockerRoom is built around that, with Fit Confidence scores matched to your racer profile, Proof Run videos of gear in use, and lower seller fees than generalist marketplaces.</p>
+      </div>
+      <div class="section-head" style="margin-top:48px;">
+        <div class="eyebrow">Meet the team</div>
+        <h2>The people behind LockerRoom.</h2>
+      </div>
+        <div class="team-grid">
+          <div class="team-card">
+            <div class="team-avatar">WF</div>
+            <div>
+              <h3>Will Foster</h3>
+              <div class="team-role">Founder &amp; CEO</div>
+              <p>Will started LockerRoom to get racers out of group-chat gear deals. He builds the product and leads LockerRoom's work with NCAA ski programs.</p>
+            </div>
+          </div>
+          <div class="team-card">
+            <div class="team-avatar">HP</div>
+            <div>
+              <h3>Henry Podivinsky</h3>
+              <div class="team-role">Co-Founder &amp; Head of Marketing</div>
+              <p>Henry leads marketing, merchandise, and partnerships with national teams, academies, and programs beyond the NCAA.</p>
+            </div>
+          </div>
+        </div>
+    </div>
+  </section>
+</div>
+
+<!-- ============ ACADEMIES & TEAMS ============ -->
+<div class="view" id="view-teams">
+  <div class="sell-hero">
+    <div class="wrap">
+      <h1>LockerRoom for teams &amp; academies.</h1>
+      <p>Keep gear moving through your program. Verified teams and academies sell at a 5% fee instead of 9%, and athletes get race-ready gear they can trust.</p>
+      <a class="btn btn-primary" href="mailto:willjsfoster@gmail.com?subject=LockerRoom%20team%20account%20request">Request a Team Account</a>
+    </div>
+  </div>
+  <section>
+    <div class="wrap">
+      <div class="steps3">
+        <div class="step-card"><div class="n">BENEFIT 01</div><h3>Lower fees</h3><p>Verified team and academy accounts pay 5% on each sale instead of the 9% individual rate.</p></div>
+        <div class="step-card"><div class="n">BENEFIT 02</div><h3>Gear stays in the sport</h3><p>Outgrown and last-season gear goes to younger athletes in your program and across the racing community.</p></div>
+        <div class="step-card"><div class="n">BENEFIT 03</div><h3>Built for race gear</h3><p>Fit Confidence scores and Proof Run videos help your athletes find gear that actually fits their discipline and size.</p></div>
+      </div>
+      <div class="fit-panel" style="margin-top:32px; grid-template-columns:1fr; gap:20px;">
+        <div>
+          <h2 style="font-size:24px;">How to get started</h2>
+          <ul class="fit-steps" style="max-width:640px;">
+            <li><span class="n">01</span><span>Email us with your program's name, location, and a contact person. We verify each program individually.</span></li>
+            <li><span class="n">02</span><span>Once verified, your athletes and staff list at the 5% team rate.</span></li>
+            <li><span class="n">03</span><span>We'll walk you through any subscription options before anything is billed.</span></li>
+          </ul>
+          <a class="btn btn-ghost" href="mailto:willjsfoster@gmail.com?subject=LockerRoom%20team%20account%20request">Email Us to Request an Account</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ============ TRUST & SAFETY ============ -->
+<div class="view" id="view-trust">
+  <div class="sell-hero">
+    <div class="wrap">
+      <h1>Trust &amp; safety.</h1>
+      <p>How LockerRoom helps you buy and sell race gear with confidence.</p>
+    </div>
+  </div>
+  <section>
+    <div class="wrap">
+      <div class="steps3">
+        <div class="step-card"><div class="n">PROOF RUNS</div><h3>See the gear in use</h3><p>Sellers can upload a short video of the exact gear being raced or trained on, so you see more than photos before you buy.</p></div>
+        <div class="step-card"><div class="n">FIT CONFIDENCE</div><h3>Know how it fits</h3><p>Fit Confidence compares each listing's specs to your racer profile and explains any fit risk in plain language.</p></div>
+        <div class="step-card"><div class="n">PAYMENTS</div><h3>Secure checkout</h3><p>Payments are processed by Stripe. LockerRoom never sees or stores your full card number.</p></div>
+      </div>
+      <div class="section-head" style="margin-top:48px;">
+        <div class="eyebrow">Seller standards</div>
+        <h2>What we expect from sellers.</h2>
+      </div>
+      <ul class="trust-list">
+        <li>Describe condition honestly, including wear, damage, repairs, and boot punches.</li>
+        <li>List accurate specs: length, radius, flex, size, and measurements.</li>
+        <li>Only post Proof Runs of the exact item being sold.</li>
+        <li>Sell only authentic gear that you own or are authorized to sell.</li>
+      </ul>
+      <div class="section-head" style="margin-top:48px;">
+        <div class="eyebrow">Need help?</div>
+        <h2>Report a problem.</h2>
+        <p>If a listing looks wrong, an item isn't as described, or something else goes wrong, <a href="mailto:willjsfoster@gmail.com?subject=LockerRoom%20report">email us</a> and we'll look into it.</p>
+      </div>
+    </div>
+  </section>
 </div>
 
 <!-- ============ BROWSE ============ -->
@@ -267,7 +402,7 @@
             <li><span class="n">02</span><span>Start listing right away at the 5% team rate during your free trial.</span></li>
             <li><span class="n">03</span><span>After the trial, your subscription is invoiced directly — no card auto-charges while we're getting this right.</span></li>
           </ul>
-          <button class="btn btn-ghost" onclick="alert('Prototype — team account requests aren\\'t wired up yet.')">Request a Team Account</button>
+          <button class="btn btn-ghost" data-view="teams">Request a Team Account</button>
         </div>
       </div>
 
@@ -311,7 +446,7 @@
         </div>
         <div class="full">
           <label>Photos</label>
-          <div class="upload-box"><b>Drop photos here</b>Clear shots of edges, boot shells, or suit fabric help buyers trust the listing. (Photo upload wiring is next — Proof Run video works today.)</div>
+          <div class="upload-box"><b>Drop photos here</b>Clear shots of edges, boot shells, or suit fabric help buyers trust the listing. Photo uploads are coming soon. For now, add a Proof Run video below.</div>
         </div>
         <div class="full">
           <label>Proof Run (optional)</label>
@@ -355,13 +490,13 @@
       </div>
       <div class="col">
         <h4>Company</h4>
-        <a href="#">About</a>
-        <a href="#">Academies &amp; Teams</a>
-        <a href="#">Trust &amp; Safety</a>
+        <a href="#" data-view="about">About &amp; Team</a>
+        <a href="#" data-view="teams">Academies &amp; Teams</a>
+        <a href="#" data-view="trust">Trust &amp; Safety</a>
       </div>
     </div>
   </div>
-  <div class="bottom">LockerRoom — Prototype concept. Not a live marketplace.</div>
+  <div class="bottom">© 2026 LockerRoom · shoplockerroom.com · <a href="mailto:willjsfoster@gmail.com">Contact us</a></div>
 </footer>
 
 <script src="js/config.js"></script>

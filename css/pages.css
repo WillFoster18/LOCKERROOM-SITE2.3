@@ -1,0 +1,10 @@
+/* ---------- Team, trust, sample tags ---------- */
+.team-grid{display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:20px;}
+.team-card{display:flex; gap:18px; align-items:flex-start; background:var(--white); border:1px solid var(--snow-2); border-radius:12px; padding:24px;}
+.team-avatar{flex:none; width:64px; height:64px; border-radius:50%; background:var(--navy); color:var(--white); display:flex; align-items:center; justify-content:center; font-family:var(--display); font-weight:700; font-size:22px; border:3px solid var(--gate-red);}
+.team-card h3{font-family:var(--display); text-transform:uppercase; font-size:20px; color:var(--navy);}
+.team-role{font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--gate-blue); margin:4px 0 10px;}
+.team-card p{font-size:14px; color:var(--graphite); line-height:1.55;}
+.trust-list{max-width:700px; padding-left:20px; display:grid; gap:10px; font-size:15px; color:var(--graphite);}
+.sample-tag{position:absolute; top:10px; right:10px; background:var(--white); color:var(--navy); font-family:var(--mono); font-size:10.5px; font-weight:600; letter-spacing:1px; text-transform:uppercase; padding:3px 8px; border-radius:4px;}
+footer .bottom a{color:inherit;}
