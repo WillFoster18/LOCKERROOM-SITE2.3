@@ -51,12 +51,14 @@ module.exports = async (req, res) => {
           metadata: { supabase_user_id: user.id },
         }, { idempotencyKey: `seller-account-v2-${user.id}` });
 
-        const { data, error } = await supabaseAdmin
+        // A double click can send two requests at once; Stripe's idempotency key
+        // returns the same account to both, so just keep whichever row landed first.
+        const { error } = await supabaseAdmin
           .from('seller_accounts')
-          .insert({ user_id: user.id, stripe_account_id: account.id, country: chosen })
-          .select('*')
-          .single();
+          .upsert({ user_id: user.id, stripe_account_id: account.id, country: chosen },
+                  { onConflict: 'user_id', ignoreDuplicates: true });
         if (error) throw error;
+        const data = await getSellerAccount(user.id);
         sellerAccount = data;
       }
 
