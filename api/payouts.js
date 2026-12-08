@@ -34,27 +34,22 @@ module.exports = async (req, res) => {
         if (!SELLER_COUNTRIES.includes(chosen)) {
           return res.status(400).json({ error: 'Choose the country where your bank account is (US or Canada).' });
         }
-        // Marketplace configuration: the seller only receives transfers.
-        // LockerRoom pays Stripe fees and is responsible for losses; the seller
-        // gets the Stripe Express dashboard to see payouts.
-        const account = await stripe.accounts.create({
-          country: chosen,
-          email: user.email,
-          controller: {
-            stripe_dashboard: { type: 'express' },
-            fees: { payer: 'application' },
-            losses: { payments: 'application' },
-            requirement_collection: 'stripe',
+        // Marketplace configuration (Accounts v2): the seller is a "recipient"
+        // that only receives transfers. LockerRoom pays Stripe fees and is
+        // responsible for losses; the seller gets the Stripe Express dashboard.
+        const account = await stripe.v2.core.accounts.create({
+          contact_email: user.email,
+          display_name: user.email,
+          dashboard: 'express',
+          identity: { country: chosen.toLowerCase(), entity_type: 'individual' },
+          defaults: {
+            responsibilities: { fees_collector: 'application', losses_collector: 'application' },
           },
-          capabilities: { transfers: { requested: true } },
-          business_type: 'individual',
-          business_profile: {
-            mcc: '5941', // sporting goods
-            product_description: 'Used ski racing gear sold on LockerRoom',
-            url: 'https://shoplockerroom.com',
+          configuration: {
+            recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } },
           },
           metadata: { supabase_user_id: user.id },
-        }, { idempotencyKey: `seller-account-${user.id}` });
+        }, { idempotencyKey: `seller-account-v2-${user.id}` });
 
         const { data, error } = await supabaseAdmin
           .from('seller_accounts')
@@ -66,12 +61,17 @@ module.exports = async (req, res) => {
       }
 
       const origin = siteOrigin(req);
-      const link = await stripe.accountLinks.create({
+      const link = await stripe.v2.core.accountLinks.create({
         account: sellerAccount.stripe_account_id,
-        type: 'account_onboarding',
-        refresh_url: `${origin}/?payouts=refresh`,
-        return_url: `${origin}/?payouts=return`,
-        collection_options: { fields: 'eventually_due' },
+        use_case: {
+          type: 'account_onboarding',
+          account_onboarding: {
+            configurations: ['recipient'],
+            refresh_url: `${origin}/?payouts=refresh`,
+            return_url: `${origin}/?payouts=return`,
+            collection_options: { fields: 'eventually_due' },
+          },
+        },
       });
       return res.status(200).json({ url: link.url });
     }
@@ -85,6 +85,6 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error: 'Unknown action.' });
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ error: err?.raw?.message || 'Something went wrong with payout setup.' });
+    return res.status(500).json({ error: err?.raw?.message || err?.message || 'Something went wrong with payout setup.' });
   }
 };

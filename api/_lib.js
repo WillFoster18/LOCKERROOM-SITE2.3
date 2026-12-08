@@ -52,8 +52,11 @@ async function getSellerAccount(userId) {
 
 // Asks Stripe whether the connected account can receive transfers, and caches the answer.
 async function refreshSellerReadiness(sellerAccount) {
-  const account = await stripe.accounts.retrieve(sellerAccount.stripe_account_id);
-  const ready = account.capabilities?.transfers === 'active' && !!account.details_submitted;
+  const account = await stripe.v2.core.accounts.retrieve(sellerAccount.stripe_account_id, {
+    include: ['configuration.recipient'],
+  });
+  const status = account.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status;
+  const ready = status === 'active';
   if (ready !== sellerAccount.payouts_ready) {
     await supabaseAdmin
       .from('seller_accounts')
