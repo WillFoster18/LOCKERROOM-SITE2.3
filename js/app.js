@@ -52,6 +52,7 @@ async function init(){
       await loadProfileForContext();
       updateAuthNav();
       rerenderAll();
+      onSignedInUserChanged();
     });
   }
   await loadProfileForContext();
@@ -206,6 +207,7 @@ async function handleAuthSubmit(event, mode){
       updateAuthNav();
       updateProfileBadge();
       rerenderAll();
+      onSignedInUserChanged();
       closeAuthModal();
     }
   } catch (err) {
@@ -220,6 +222,22 @@ async function handleSignOut(){
   updateAuthNav();
   updateProfileBadge();
   rerenderAll();
+  onSignedInUserChanged();
+}
+
+// Never leave one person's orders or payout details on screen for the next
+// person who signs in on the same device.
+function clearOrdersView(){
+  ['payouts-panel', 'purchases-list', 'sales-list'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = '<p class="muted">Loading…</p>';
+  });
+}
+function onSignedInUserChanged(){
+  clearOrdersView();
+  const ordersActive = document.getElementById('view-orders')?.classList.contains('active');
+  if (!ordersActive) return;
+  if (currentUser) loadOrdersView(); else switchView('home');
 }
 
 function updateAuthNav(){
@@ -711,10 +729,12 @@ function renderSale(o){
 
 async function loadOrdersView(){
   if (!currentUser) { openAuthModal(); return; }
+  const requestedFor = currentUser.id;
   const [status, orders] = await Promise.all([
     getPayoutStatus(),
     api('/api/orders').catch(e => { console.error(e); return null; }),
   ]);
+  if (!currentUser || currentUser.id !== requestedFor) return; // user switched mid-load
   renderPayoutsPanel(status);
   const pEl = document.getElementById('purchases-list');
   const sEl = document.getElementById('sales-list');
