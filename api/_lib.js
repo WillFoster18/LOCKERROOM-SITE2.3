@@ -66,6 +66,21 @@ async function refreshSellerReadiness(sellerAccount) {
   return { ready, account };
 }
 
+// A seller gets the 5% team rate only if LockerRoom approved their email
+// (approved_team_emails) or flagged their profile directly.
+async function isVerifiedTeamSeller(userId) {
+  const [{ data: profile }, { data: userData }] = await Promise.all([
+    supabaseAdmin.from('profiles').select('is_verified_team').eq('id', userId).maybeSingle(),
+    supabaseAdmin.auth.admin.getUserById(userId),
+  ]);
+  if (profile?.is_verified_team) return true;
+  const email = (userData?.user?.email || '').toLowerCase();
+  if (!email) return false;
+  const { data: team } = await supabaseAdmin
+    .from('approved_team_emails').select('email').eq('email', email).maybeSingle();
+  return !!team;
+}
+
 /*
   Pays the seller for an order. Safe to call more than once: the conditional
   status update means only one caller wins, and the Stripe idempotency key
@@ -134,5 +149,5 @@ async function releaseOrder(orderId, fromStatuses = ['shipped']) {
 module.exports = {
   stripe, supabaseAdmin,
   FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM, AUTO_RELEASE_DAYS_AFTER_SHIPPING, SELLER_COUNTRIES,
-  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, releaseOrder,
+  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, releaseOrder, isVerifiedTeamSeller,
 };

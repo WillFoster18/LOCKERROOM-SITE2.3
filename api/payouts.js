@@ -13,6 +13,9 @@ const {
   requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness,
 } = require('./_lib');
 
+const SELLER_PRODUCT_DESCRIPTION =
+  'Individual ski racer selling used racing gear (skis, boots, race suits, poles) to other racers through the LockerRoom marketplace at shoplockerroom.com. Buyers pay through LockerRoom checkout.';
+
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   try {
@@ -44,6 +47,11 @@ module.exports = async (req, res) => {
           identity: { country: chosen.toLowerCase(), entity_type: 'individual' },
           defaults: {
             responsibilities: { fees_collector: 'application', losses_collector: 'application' },
+            // Prefilled so sellers aren't asked for a website or business description.
+            profile: {
+              business_url: 'https://shoplockerroom.com',
+              product_description: SELLER_PRODUCT_DESCRIPTION,
+            },
           },
           configuration: {
             recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } },
@@ -53,6 +61,17 @@ module.exports = async (req, res) => {
 
         // A double click can send two requests at once; Stripe's idempotency key
         // returns the same account to both, so just keep whichever row landed first.
+        // Best effort: also prefill the industry (sporting goods) so sellers
+        // skip that question. Not every account setup allows this; if Stripe
+        // refuses, onboarding simply asks the seller instead.
+        try {
+          await stripe.accounts.update(account.id, {
+            business_profile: { mcc: '5941', url: 'https://shoplockerroom.com', product_description: SELLER_PRODUCT_DESCRIPTION },
+          });
+        } catch (e) {
+          console.warn('Could not prefill seller industry:', e?.message);
+        }
+
         const { error } = await supabaseAdmin
           .from('seller_accounts')
           .upsert({ user_id: user.id, stripe_account_id: account.id, country: chosen },

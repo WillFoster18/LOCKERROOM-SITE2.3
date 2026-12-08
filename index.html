@@ -437,8 +437,8 @@
       <div id="sell-form-anchor"></div>
       <form class="sell-form" id="sell-form" onsubmit="handleListingSubmit(event)">
         <div>
-          <label>Selling As</label>
-          <select id="sell-selling-as"><option>Individual — 9% fee</option><option>Verified Team / Academy — 5% fee</option></select>
+          <label>Your LockerRoom fee</label>
+          <div id="sell-fee-rate" class="fee-rate-box">9% on each sale · Verified teams pay 5%</div>
         </div>
         <div>
           <label>Category</label>
@@ -485,7 +485,7 @@
           <div id="sell-proof-preview"></div>
         </div>
         <div class="full">
-          <button class="btn btn-primary" type="submit">Submit Listing — 9% Fee on Sale (5% for Verified Teams)</button>
+          <button class="btn btn-primary" type="submit" id="sell-submit">Submit Listing</button>
         </div>
       </form>
     </div>

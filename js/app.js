@@ -76,6 +76,7 @@ async function loadListings(){
         meta: row.meta || '',
         price: row.price,
         seller: row.seller_name || 'LockerRoom Seller',
+        team: row.seller_team_name || null,
         location: row.location || '',
         proof: !!row.has_proof_run,
         specs: row.specs || [],
@@ -279,12 +280,12 @@ function isSample(l){ return String(l.id).startsWith('demo-'); }
 function renderCard(l, i){
   return `<div class="card" onclick="showDetail('${l.id}')">
     <div class="card-img" style="background:${grad(i)}">
-      <span class="bib-tag">BIB ${l.bib}</span>${isSample(l) ? `<span class="sample-tag">Sample</span>` : ''}${l.name.split(' ').slice(0,2).join(' ')}
+      <span class="bib-tag">BIB ${esc(l.bib)}</span>${isSample(l) ? `<span class="sample-tag">Sample</span>` : ''}${esc(l.name.split(' ').slice(0,2).join(' '))}
     </div>
     <div class="card-body">
-      <div class="cat">${l.cat}</div>
-      <h3>${l.name}</h3>
-      <div class="meta">${l.meta}</div>
+      <div class="cat">${esc(l.cat)}${l.team ? `<span class="team-badge">Verified Team</span>` : ''}</div>
+      <h3>${esc(l.name)}</h3>
+      <div class="meta">${esc(l.meta)}</div>
       <div class="card-foot">
         <span class="price">$${l.price}</span>
         ${fitChipHtml(l)}
@@ -306,7 +307,7 @@ function renderProofCard(l, i){
       <span class="badge">PROOF RUN</span>
       <div class="play">▶</div>
     </div>
-    <div class="proof-caption"><b>${l.seller}</b><span>on the ${l.name}</span></div>
+    <div class="proof-caption"><b>${esc(l.seller)}</b><span>on the ${esc(l.name)}</span></div>
   </div>`;
 }
 
@@ -360,10 +361,10 @@ function renderFeedSlide(entry, i){
     ${entry.videoUrl ? `<button class="feed-mute-btn" onclick="toggleFeedMute(this)">🔇</button>` : ''}
     <div class="feed-content">
       <div class="feed-seller">
-        <div class="seller-avatar" style="width:30px;height:30px;font-size:12px;">${l.seller.split(' ').map(w=>w[0]).join('')}</div>
-        ${l.seller}
+        <div class="seller-avatar" style="width:30px;height:30px;font-size:12px;">${esc(l.seller.split(' ').map(w=>w[0]).join(''))}</div>
+        ${esc(l.seller)}
       </div>
-      <div class="feed-listing-name">${l.name}${isSample(l) ? ' <span class="sample-tag" style="position:static; vertical-align:middle;">Sample</span>' : ''}</div>
+      <div class="feed-listing-name">${esc(l.name)}${isSample(l) ? ' <span class="sample-tag" style="position:static; vertical-align:middle;">Sample</span>' : ''}</div>
       <div class="feed-meta-row">
         <span class="feed-price">$${l.price}</span>
         ${fit.score != null ? `<span class="feed-fit-chip">${fit.score.toFixed(0)} Fit</span>` : ''}
@@ -414,7 +415,7 @@ async function showDetail(id){
           <span class="badge">PROOF RUN</span>
           <div class="play">▶</div>
         </div>
-        <div class="proof-caption"><b>${l.seller}</b><span>racing on this exact ${l.cat.toLowerCase().slice(0,-1)}</span></div>
+        <div class="proof-caption"><b>${esc(l.seller)}</b><span>racing on this exact ${esc(l.cat.toLowerCase().slice(0,-1))}</span></div>
       </div>`
     : `<div class="score-note" style="margin-top:16px;">No Proof Run uploaded yet for this listing.</div>`;
 
@@ -434,20 +435,20 @@ async function showDetail(id){
   document.getElementById('detail-content').innerHTML = `
     <div>
       <div class="detail-media" style="background:${grad(i)}">
-        <span class="bib-tag">BIB ${l.bib}</span>${l.name}
+        <span class="bib-tag">BIB ${esc(l.bib)}</span>${esc(l.name)}
       </div>
       ${proofBlock}
     </div>
     <div class="detail-info">
-      <div class="cat">${l.cat}</div>
-      <h1>${l.name}</h1>
+      <div class="cat">${esc(l.cat)}</div>
+      <h1>${esc(l.name)}</h1>
       <div class="price-row"><span class="price">$${l.price}</span>${fit.score != null ? `<span class="fit-chip">${fit.score.toFixed(0)} Fit Confidence</span>` : ''}</div>
       <div class="seller-row">
-        <div class="seller-avatar">${l.seller.split(' ').map(w=>w[0]).join('')}</div>
-        <div>Sold by <b>${l.seller}</b>${l.location ? ' · ' + l.location : ''}</div>
+        <div class="seller-avatar">${esc(l.seller.split(' ').map(w=>w[0]).join(''))}</div>
+        <div>Sold by <b>${esc(l.seller)}</b>${l.team ? `<span class="team-badge">Verified Team · ${esc(l.team)}</span>` : ''}${l.location ? ' · ' + esc(l.location) : ''}</div>
       </div>
       <ul class="spec-list">
-        ${l.specs.map(s=>`<li><span>${s[0]}</span><span>${s[1]}</span></li>`).join('')}
+        ${l.specs.map(s=>`<li><span>${esc(s[0])}</span><span>${esc(s[1])}</span></li>`).join('')}
       </ul>
       ${fitCardBlock}
       <div class="detail-actions">
@@ -560,7 +561,6 @@ async function handleListingSubmit(event){
   }
 
   const f = event.target;
-  const sellingAs = f.querySelector('#sell-selling-as').value;
   const category = f.querySelector('#sell-category').value;
   const discipline = f.querySelector('#sell-discipline').value;
   const brand = f.querySelector('#sell-brand').value;
@@ -570,7 +570,7 @@ async function handleListingSubmit(event){
   const price = parseFloat(f.querySelector('#sell-price').value) || 0;
 
   const listing = {
-    seller_name: currentUser.email.split('@')[0],
+    seller_name: currentUser.email.split('@')[0].split('+')[0],
     category,
     name: `${brand} ${modelSize}`.trim(),
     meta: `${discipline} · ${condition}`,
@@ -580,7 +580,6 @@ async function handleListingSubmit(event){
       ['Discipline', discipline],
       ['Condition', condition],
       ['Races Used', String(racesUsed)],
-      ['Selling As', sellingAs],
     ],
     raw: { category, discipline, racesUsed },
   };
@@ -599,6 +598,20 @@ async function handleListingSubmit(event){
     switchView('browse');
   } catch (err) {
     alert('Could not publish listing: ' + err.message);
+  }
+}
+
+/* ---------------- Seller fee rate ---------------- */
+async function updateSellFeeRate(){
+  const box = document.getElementById('sell-fee-rate');
+  if (!box) return;
+  const team = currentUser ? await Backend.getMyTeam() : null;
+  if (team) {
+    box.className = 'fee-rate-box team';
+    box.textContent = `5% on each sale · Verified Team: ${team}`;
+  } else {
+    box.className = 'fee-rate-box';
+    box.textContent = '9% on each sale · Verified teams pay 5% (request a team account below)';
   }
 }
 
@@ -773,6 +786,7 @@ function switchView(name){
   });
   window.scrollTo({top:0, behavior:'instant'});
   if (name === 'orders') loadOrdersView();
+  if (name === 'sell') updateSellFeeRate();
 }
 
 document.querySelectorAll('[data-view]').forEach(el=>{

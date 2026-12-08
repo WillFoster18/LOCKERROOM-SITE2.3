@@ -16,7 +16,7 @@
 
 const {
   stripe, supabaseAdmin, FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM,
-  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness,
+  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, isVerifiedTeamSeller,
 } = require('./_lib');
 
 const CHECKOUT_MINUTES = 30; // Stripe's minimum session lifetime
@@ -48,9 +48,7 @@ module.exports = async (req, res) => {
       return res.status(400).json({ error: "This seller hasn't finished setting up payouts yet, so the item can't be bought right now." });
     }
 
-    const { data: sellerProfile } = await supabaseAdmin
-      .from('profiles').select('is_verified_team').eq('id', listing.seller_id).maybeSingle();
-    const feeRate = sellerProfile?.is_verified_team ? FEE_RATE_TEAM : FEE_RATE_INDIVIDUAL;
+    const feeRate = (await isVerifiedTeamSeller(listing.seller_id)) ? FEE_RATE_TEAM : FEE_RATE_INDIVIDUAL;
 
     // Reserve the listing (only succeeds if it's still active).
     const { data: reserved } = await supabaseAdmin

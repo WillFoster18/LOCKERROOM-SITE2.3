@@ -86,6 +86,14 @@ const Backend = (() => {
     if (error) throw error;
   }
 
+  // The signed-in user's approved team name, or null.
+  async function getMyTeam() {
+    if (!client) return null;
+    const { data, error } = await client.rpc('my_team');
+    if (error) { console.error(error); return null; }
+    return data || null;
+  }
+
   // ---------------- Listings ----------------
 
   async function fetchListings() {
@@ -159,7 +167,7 @@ const Backend = (() => {
   return {
     isConfigured,
     signUp, signIn, signOut, getCurrentUser, onAuthChange, getAccessToken,
-    getProfile, saveProfile,
+    getProfile, saveProfile, getMyTeam,
     fetchListings, createListing,
     uploadProofRun, getProofRunsForListing, getAllProofRuns,
   };
