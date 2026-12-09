@@ -1,0 +1,111 @@
+/*
+  Transactional emails, sent through Resend (https://resend.com).
+
+  Environment variables (Vercel):
+    RESEND_API_KEY   re_...   — without it, emails are skipped (logged) and nothing breaks
+    EMAIL_FROM       e.g. "LockerRoom <orders@shoplockerroom.com>" (domain must be verified in Resend)
+    ADMIN_EMAIL      where problem reports and disputes go (defaults to the owner's address)
+
+  Every function here is best-effort: an email failure never blocks an order.
+*/
+
+const { supabaseAdmin } = require('./_lib');
+
+const FROM = process.env.EMAIL_FROM || 'LockerRoom <orders@shoplockerroom.com>';
+const ADMIN = process.env.ADMIN_EMAIL || 'willjsfoster@gmail.com';
+const SITE = 'https://shoplockerroom.com';
+
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const usd = (n) => `$${Number(n).toFixed(2)}`;
+
+async function send(to, subject, bodyHtml) {
+  if (!to) return;
+  if (!process.env.RESEND_API_KEY) {
+    console.log(`[email skipped — no RESEND_API_KEY] to=${to} subject="${subject}"`);
+    return;
+  }
+  const html = `<!doctype html><html><body style="margin:0;background:#F3F5F8;font-family:Inter,Arial,sans-serif;color:#0A0B0D;">
+    <div style="max-width:560px;margin:0 auto;padding:28px 20px;">
+      <div style="font-weight:800;font-size:20px;letter-spacing:.5px;margin-bottom:18px;">LOCKERROOM</div>
+      <div style="background:#fff;border-radius:12px;padding:24px;line-height:1.55;font-size:15px;">${bodyHtml}</div>
+      <div style="font-size:12px;color:#6B7280;margin-top:16px;">LockerRoom · <a href="${SITE}" style="color:#6B7280;">shoplockerroom.com</a></div>
+    </div></body></html>`;
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: FROM, to: [to], subject, html }),
+    });
+    if (!res.ok) console.error('Email failed', res.status, await res.text());
+  } catch (err) {
+    console.error('Email error', err);
+  }
+}
+
+async function emailFor(userId) {
+  if (!userId) return null;
+  const { data } = await supabaseAdmin.auth.admin.getUserById(userId);
+  return data?.user?.email || null;
+}
+
+const button = (label) => `<p style="margin-top:20px;"><a href="${SITE}/?view=orders" style="background:#1E4FD6;color:#fff;padding:11px 18px;border-radius:8px;text-decoration:none;font-weight:600;">${label}</a></p>`;
+
+function shippingBlock(shipping) {
+  if (!shipping) return '';
+  const a = shipping.address || {};
+  const lines = [shipping.name, a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(', '), a.country].filter(Boolean);
+  return `<p style="background:#F3F5F8;padding:12px 14px;border-radius:8px;"><b>Ship to:</b><br>${lines.map(esc).join('<br>')}</p>`;
+}
+
+async function orderPaid(order) {
+  const sellerEmail = await emailFor(order.seller_id);
+  await Promise.all([
+    send(sellerEmail, `You sold ${order.listing_name} — time to ship`,
+      `<p><b>Your ${esc(order.listing_name)} sold for ${usd(order.amount)}.</b></p>
+       <p>Pack it carefully and ship it within 3 days. Then mark it shipped with the tracking number in My Orders.</p>
+       ${shippingBlock(order.shipping)}
+       <p>LockerRoom holds the payment until the buyer confirms it arrived as described, or automatically 10 days after you mark it shipped. You'll receive the sale price minus LockerRoom's ${Math.round(Number(order.fee_rate) * 100)}% fee.</p>
+       ${button('Mark it shipped')}`),
+    send(order.buyer_email, `Order confirmed: ${order.listing_name}`,
+      `<p><b>Thanks for your order.</b> You paid ${usd(order.amount)} for ${esc(order.listing_name)}.</p>
+       <p>The seller has been asked to ship within 3 days. We'll email you the tracking number as soon as it ships.</p>
+       <p>Your payment is held by LockerRoom until you confirm the gear arrived as described. If something's wrong, use "Report a problem" in My Orders before confirming.</p>
+       ${button('View your order')}`),
+  ]);
+}
+
+async function orderShipped(order) {
+  await send(order.buyer_email, `Shipped: ${order.listing_name}`,
+    `<p><b>Your ${esc(order.listing_name)} is on the way.</b></p>
+     <p>Tracking: ${esc(order.tracking_carrier)} ${esc(order.tracking_number)}</p>
+     <p>When it arrives, check it matches the listing, then tap "It arrived as described" in My Orders. If you don't confirm or report a problem by ${new Date(order.release_at).toDateString()}, the seller is paid automatically.</p>
+     ${button('Confirm delivery')}`);
+}
+
+async function orderReleased(order) {
+  const sellerEmail = await emailFor(order.seller_id);
+  const amount = order.transfer_amount != null
+    ? `${(order.transfer_amount / 100).toFixed(2)} ${String(order.transfer_currency || 'usd').toUpperCase()}`
+    : 'your payout';
+  await send(sellerEmail, `Payment released for ${order.listing_name}`,
+    `<p><b>${esc(amount)} is on its way to you</b> for ${esc(order.listing_name)}.</p>
+     <p>Stripe sends it to your bank on your normal payout schedule. You can track it with "View payouts on Stripe" in My Orders.</p>
+     ${button('View My Orders')}`);
+}
+
+async function orderProblem(order, reason) {
+  const sellerEmail = await emailFor(order.seller_id);
+  await Promise.all([
+    send(ADMIN, `Problem reported: ${order.listing_name} (order ${order.id})`,
+      `<p><b>A buyer reported a problem.</b> The seller's payout is on hold.</p>
+       <p>Order: ${esc(order.id)}<br>Item: ${esc(order.listing_name)} · ${usd(order.amount)}<br>Buyer: ${esc(order.buyer_email)}<br>Seller: ${esc(sellerEmail)}</p>
+       <p>Reason: ${esc(reason)}</p>
+       <p>To refund the buyer, refund the payment in the Stripe dashboard (payment ${esc(order.stripe_payment_intent_id)}).</p>`),
+    send(sellerEmail, `Buyer reported a problem with ${order.listing_name}`,
+      `<p>The buyer reported a problem with ${esc(order.listing_name)}. Your payout is on hold while LockerRoom looks into it.</p>
+       <p>Reason given: ${esc(reason)}</p>
+       <p>We'll be in touch. You can reply to this email with photos or details that help.</p>`),
+  ]);
+}
+
+module.exports = { orderPaid, orderShipped, orderReleased, orderProblem };

@@ -16,6 +16,7 @@
 */
 
 const { stripe, supabaseAdmin } = require('./_lib');
+const emails = require('./_email');
 
 module.exports.config = { api: { bodyParser: false } };
 
@@ -50,12 +51,13 @@ async function onCheckoutCompleted(session) {
     })
     .eq('id', orderId)
     .in('status', ['pending', 'cancelled']) // cancelled: paid just as the session expired
-    .select('listing_id')
+    .select('*')
     .maybeSingle();
 
   if (order?.listing_id) {
     await supabaseAdmin.from('listings').update({ status: 'sold' }).eq('id', order.listing_id);
   }
+  if (order) await emails.orderPaid(order);
 }
 
 async function onCheckoutExpired(session) {
@@ -81,10 +83,13 @@ async function onChargeRefunded(charge) {
 }
 
 async function onDisputeCreated(dispute) {
-  await supabaseAdmin.from('orders')
-    .update({ status: 'problem', problem_note: `Card dispute opened: ${dispute.reason}`, updated_at: now() })
+  const note = `Card dispute opened: ${dispute.reason}`;
+  const { data: order } = await supabaseAdmin.from('orders')
+    .update({ status: 'problem', problem_note: note, updated_at: now() })
     .eq('stripe_charge_id', dispute.charge)
-    .in('status', ['paid', 'shipped']);
+    .in('status', ['paid', 'shipped'])
+    .select('*').maybeSingle();
+  if (order) await emails.orderProblem(order, note);
 }
 
 module.exports = async (req, res) => {

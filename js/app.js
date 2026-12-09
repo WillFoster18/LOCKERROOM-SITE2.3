@@ -77,6 +77,8 @@ async function loadListings(){
         price: row.price,
         seller: row.seller_name || 'LockerRoom Seller',
         team: row.seller_team_name || null,
+        sellerId: row.seller_id,
+        photos: Array.isArray(row.photos) ? row.photos : [],
         location: row.location || '',
         proof: !!row.has_proof_run,
         specs: row.specs || [],
@@ -278,9 +280,10 @@ function grad(i){ return gradients[i % gradients.length]; }
 function isSample(l){ return String(l.id).startsWith('demo-'); }
 
 function renderCard(l, i){
+  const cover = l.photos && l.photos[0];
   return `<div class="card" onclick="showDetail('${l.id}')">
-    <div class="card-img" style="background:${grad(i)}">
-      <span class="bib-tag">BIB ${esc(l.bib)}</span>${isSample(l) ? `<span class="sample-tag">Sample</span>` : ''}${esc(l.name.split(' ').slice(0,2).join(' '))}
+    <div class="card-img${cover ? ' has-photo' : ''}" style="background:${cover ? `url('${encodeURI(cover)}')` : grad(i)}">
+      <span class="bib-tag">BIB ${esc(l.bib)}</span>${isSample(l) ? `<span class="sample-tag">Sample</span>` : ''}${cover ? '' : esc(l.name.split(' ').slice(0,2).join(' '))}
     </div>
     <div class="card-body">
       <div class="cat">${esc(l.cat)}${l.team ? `<span class="team-badge">Verified Team</span>` : ''}</div>
@@ -434,9 +437,10 @@ async function showDetail(id){
 
   document.getElementById('detail-content').innerHTML = `
     <div>
-      <div class="detail-media" style="background:${grad(i)}">
-        <span class="bib-tag">BIB ${esc(l.bib)}</span>${esc(l.name)}
-      </div>
+      ${l.photos && l.photos.length
+        ? `<div class="detail-media has-photo" id="detail-main-photo" style="background:url('${encodeURI(l.photos[0])}')"><span class="bib-tag">BIB ${esc(l.bib)}</span></div>
+           ${l.photos.length > 1 ? `<div class="detail-thumbs">${l.photos.map((u, n) => `<img src="${encodeURI(u)}" alt="Photo ${n + 1}" class="${n === 0 ? 'active' : ''}" onclick="showDetailPhoto(this, '${encodeURI(u)}')">`).join('')}</div>` : ''}`
+        : `<div class="detail-media" style="background:${grad(i)}"><span class="bib-tag">BIB ${esc(l.bib)}</span>${esc(l.name)}</div>`}
       ${proofBlock}
     </div>
     <div class="detail-info">
@@ -447,6 +451,10 @@ async function showDetail(id){
         <div class="seller-avatar">${esc(l.seller.split(' ').map(w=>w[0]).join(''))}</div>
         <div>Sold by <b>${esc(l.seller)}</b>${l.team ? `<span class="team-badge">Verified Team · ${esc(l.team)}</span>` : ''}${l.location ? ' · ' + esc(l.location) : ''}</div>
       </div>
+      ${currentUser && l.sellerId === currentUser.id ? `<div class="owner-actions">
+        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="editListingPrice('${l.id}')">Change price</button>
+        <button class="btn btn-ghost" style="color:#A12020; border-color:#F1B5B5;" onclick="removeMyListing('${l.id}')">Remove listing</button>
+      </div>` : ''}
       <ul class="spec-list">
         ${l.specs.map(s=>`<li><span>${esc(s[0])}</span><span>${esc(s[1])}</span></li>`).join('')}
       </ul>
@@ -454,6 +462,8 @@ async function showDetail(id){
       <div class="detail-actions">
         ${isSample(l)
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Sample listing, not for sale</button>`
+          : currentUser && l.sellerId === currentUser.id
+          ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">This is your listing</button>`
           : `<button class="btn btn-primary" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price}</button>`}
         <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="alert('Messaging sellers is coming soon.')">Message Seller</button>
       </div>
@@ -513,15 +523,17 @@ function checkCheckoutRedirect(){
   } else if (checkout === 'cancel') {
     alert('Checkout was cancelled — no payment was made. The item stays reserved for up to 30 minutes, then goes back on sale.');
   }
+  if (params.get('view') === 'orders') pendingViewAfterInit = 'orders';
   const payouts = params.get('payouts');
   if (payouts === 'return') {
     pendingViewAfterInit = 'orders';
   } else if (payouts === 'refresh') {
     pendingPayoutsRefresh = true;
   }
-  if (checkout || payouts) {
+  if (checkout || payouts || params.get('view')) {
     params.delete('checkout');
     params.delete('payouts');
+    params.delete('view');
     const newUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '');
     window.history.replaceState({}, '', newUrl);
   }
@@ -561,6 +573,10 @@ async function handleListingSubmit(event){
   }
 
   const f = event.target;
+  const photoFiles = Array.from(document.getElementById('sell-photos-input').files || []).slice(0, 6);
+  if (!photoFiles.length) { alert('Add at least one photo. Listings with clear photos sell much faster.'); return; }
+  const displayName = f.querySelector('#sell-display-name').value.trim();
+  if (displayName.length < 2) { alert('Add the seller name buyers will see (at least 2 characters).'); return; }
   const category = f.querySelector('#sell-category').value;
   const discipline = f.querySelector('#sell-discipline').value;
   const brand = f.querySelector('#sell-brand').value;
@@ -570,7 +586,7 @@ async function handleListingSubmit(event){
   const price = parseFloat(f.querySelector('#sell-price').value) || 0;
 
   const listing = {
-    seller_name: currentUser.email.split('@')[0].split('+')[0],
+    seller_name: displayName, // the database replaces this with the name saved on the seller's profile
     category,
     name: `${brand} ${modelSize}`.trim(),
     meta: `${discipline} · ${condition}`,
@@ -584,8 +600,12 @@ async function handleListingSubmit(event){
     raw: { category, discipline, racesUsed },
   };
 
+  const submitBtn = document.getElementById('sell-submit');
+  if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Publishing…'; }
   try {
+    await Backend.saveProfile(currentUser.id, { display_name: displayName });
     const created = await Backend.createListing(currentUser.id, listing);
+    await Backend.uploadListingPhotos(currentUser.id, created.id, photoFiles);
     if (pendingProofFile) {
       await Backend.uploadProofRun(currentUser.id, created.id, pendingProofFile);
       pendingProofFile = null;
@@ -595,16 +615,61 @@ async function handleListingSubmit(event){
     alert('Listing published.');
     f.reset();
     document.getElementById('sell-proof-preview').innerHTML = '';
+    document.getElementById('sell-photos-preview').innerHTML = '';
     switchView('browse');
   } catch (err) {
     alert('Could not publish listing: ' + err.message);
+  } finally {
+    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Listing'; }
   }
+}
+
+function onListingPhotosSelected(input){
+  const files = Array.from(input.files || []);
+  if (files.length > 6) alert('Only the first 6 photos will be used.');
+  const row = document.getElementById('sell-photos-preview');
+  row.innerHTML = files.slice(0, 6).map(f => `<img src="${URL.createObjectURL(f)}" alt="">`).join('');
+}
+
+function showDetailPhoto(thumb, url){
+  const main = document.getElementById('detail-main-photo');
+  if (main) main.style.backgroundImage = `url('${url}')`;
+  document.querySelectorAll('.detail-thumbs img').forEach(img => img.classList.toggle('active', img === thumb));
+}
+
+async function removeMyListing(listingId){
+  if (!confirm('Remove this listing? Buyers will no longer see it.')) return;
+  try {
+    await Backend.removeListing(listingId);
+    await loadListings();
+    rerenderAll();
+    switchView('browse');
+  } catch (e) { alert('Could not remove the listing: ' + e.message); }
+}
+
+async function editListingPrice(listingId){
+  const l = listings.find(x => String(x.id) === String(listingId));
+  const input = prompt('New price in USD:', l ? l.price : '');
+  if (input === null) return;
+  const price = Math.round(parseFloat(input) * 100) / 100;
+  if (!(price >= 1)) { alert('Enter a price of at least $1.'); return; }
+  try {
+    await Backend.updateListingPrice(listingId, price);
+    await loadListings();
+    rerenderAll();
+    showDetail(listingId);
+  } catch (e) { alert('Could not update the price: ' + e.message); }
 }
 
 /* ---------------- Seller fee rate ---------------- */
 async function updateSellFeeRate(){
   const box = document.getElementById('sell-fee-rate');
   if (!box) return;
+  const nameInput = document.getElementById('sell-display-name');
+  if (nameInput && !nameInput.value && currentUser) {
+    const prof = await Backend.getProfile(currentUser.id);
+    if (prof && prof.display_name) nameInput.value = prof.display_name;
+  }
   const team = currentUser ? await Backend.getMyTeam() : null;
   if (team) {
     box.className = 'fee-rate-box team';

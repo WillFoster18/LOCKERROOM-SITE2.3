@@ -118,6 +118,54 @@ const Backend = (() => {
     return data;
   }
 
+  // Resize an image in the browser so uploads stay small and fast (max 1600px, JPEG).
+  function resizeImage(file, maxSide = 1600, quality = 0.85) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        canvas.toBlob(b => b ? resolve(b) : reject(new Error('Could not process image.')), 'image/jpeg', quality);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`${file.name} isn't an image we can read.`)); };
+      img.src = url;
+    });
+  }
+
+  // Uploads photos into the seller's own folder and saves their URLs on the listing.
+  async function uploadListingPhotos(sellerId, listingId, files) {
+    if (!client) throw new Error('Backend not configured yet.');
+    const urls = [];
+    for (let i = 0; i < files.length; i++) {
+      const blob = await resizeImage(files[i]);
+      const path = `${sellerId}/${listingId}/${Date.now()}-${i}.jpg`;
+      const { error } = await client.storage.from('listing-photos').upload(path, blob, { contentType: 'image/jpeg' });
+      if (error) throw error;
+      urls.push(client.storage.from('listing-photos').getPublicUrl(path).data.publicUrl);
+    }
+    const { error } = await client.from('listings').update({ photos: urls }).eq('id', listingId);
+    if (error) throw error;
+    return urls;
+  }
+
+  // Seller takes their own listing down (e.g. sold elsewhere).
+  async function removeListing(listingId) {
+    if (!client) throw new Error('Backend not configured yet.');
+    const { error } = await client.from('listings').update({ status: 'removed' }).eq('id', listingId);
+    if (error) throw error;
+  }
+
+  async function updateListingPrice(listingId, price) {
+    if (!client) throw new Error('Backend not configured yet.');
+    const { error } = await client.from('listings').update({ price }).eq('id', listingId);
+    if (error) throw error;
+  }
+
   // ---------------- Proof Runs ----------------
 
   async function uploadProofRun(sellerId, listingId, file) {
@@ -168,7 +216,7 @@ const Backend = (() => {
     isConfigured,
     signUp, signIn, signOut, getCurrentUser, onAuthChange, getAccessToken,
     getProfile, saveProfile, getMyTeam,
-    fetchListings, createListing,
+    fetchListings, createListing, uploadListingPhotos, removeListing, updateListingPrice,
     uploadProofRun, getProofRunsForListing, getAllProofRuns,
   };
 })();

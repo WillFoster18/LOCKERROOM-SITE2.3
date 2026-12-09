@@ -9,6 +9,7 @@
 const {
   supabaseAdmin, AUTO_RELEASE_DAYS_AFTER_SHIPPING, requireUser, releaseOrder,
 } = require('./_lib');
+const emails = require('./_email');
 
 const PUBLIC_FIELDS = 'id, listing_id, listing_name, amount, currency, fee_rate, status, shipping, tracking_carrier, tracking_number, problem_note, shipped_at, release_at, released_at, transfer_amount, transfer_currency, created_at, buyer_id, seller_id, buyer_email';
 
@@ -43,14 +44,15 @@ module.exports = async (req, res) => {
       if (!trackingNumber) return res.status(400).json({ error: 'Add a tracking number so the buyer can follow the package.' });
       const shippedAt = new Date();
       const releaseAt = new Date(shippedAt.getTime() + AUTO_RELEASE_DAYS_AFTER_SHIPPING * 24 * 60 * 60 * 1000);
-      await supabaseAdmin.from('orders').update({
+      const { data: shippedOrder } = await supabaseAdmin.from('orders').update({
         status: 'shipped',
         tracking_carrier: String(carrier || '').slice(0, 60),
         tracking_number: String(trackingNumber).slice(0, 80),
         shipped_at: shippedAt.toISOString(),
         release_at: releaseAt.toISOString(),
         updated_at: shippedAt.toISOString(),
-      }).eq('id', order.id).eq('status', 'paid');
+      }).eq('id', order.id).eq('status', 'paid').select('*').maybeSingle();
+      if (shippedOrder) await emails.orderShipped(shippedOrder);
       return res.status(200).json({ ok: true });
     }
 
@@ -67,8 +69,9 @@ module.exports = async (req, res) => {
         status: 'problem',
         problem_note: String(note || 'Buyer reported a problem.').slice(0, 1000),
         updated_at: new Date().toISOString(),
-      }).eq('id', order.id).in('status', ['paid', 'shipped']).select('id').maybeSingle();
+      }).eq('id', order.id).in('status', ['paid', 'shipped']).select('*').maybeSingle();
       if (!updated) return res.status(400).json({ error: 'This order can’t be reported right now.' });
+      await emails.orderProblem(updated, updated.problem_note);
       return res.status(200).json({ ok: true });
     }
 

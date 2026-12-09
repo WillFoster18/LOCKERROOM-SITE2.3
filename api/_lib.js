@@ -133,6 +133,10 @@ async function releaseOrder(orderId, fromStatuses = ['shipped']) {
         updated_at: new Date().toISOString(),
       })
       .eq('id', claimed.id);
+    try {
+      const { data: done } = await supabaseAdmin.from('orders').select('*').eq('id', claimed.id).maybeSingle();
+      if (done) await require('./_email').orderReleased(done); // required here to avoid a circular import
+    } catch (e) { console.error('Release email failed', e); }
     return { ok: true };
   } catch (err) {
     console.error('Release failed for order', orderId, err);
