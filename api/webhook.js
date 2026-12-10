@@ -21,7 +21,11 @@ const shippingLib = require('./_shipping');
 
 // Buy the shipping label right after payment, for listings with live shipping.
 // Never throws: if it fails, the seller ships on their own and LockerRoom is told.
+// Off by default: sellers buy their own label and get the buyer's shipping
+// payment in their payout. Set SHIPPO_BUY_LABELS=true in Vercel to have
+// LockerRoom buy prepaid labels instead (Shippo then bills LockerRoom's card).
 async function buyLabelFor(order) {
+  if (process.env.SHIPPO_BUY_LABELS !== 'true') return order;
   if (!order.ship_quote) return order;
   try {
     const { data: listing } = await supabaseAdmin.from('listings')

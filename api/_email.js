@@ -73,7 +73,7 @@ async function orderPaid(order) {
        ${shippingBlock(order.shipping)}
        <p>LockerRoom holds the payment until the buyer confirms it arrived as described, or automatically 10 days after you mark it shipped. You'll receive the sale price minus LockerRoom's ${feePct}% fee.</p>`
     : `<p><b>Your ${esc(order.listing_name)} sold for ${usd(order.amount)}${Number(order.shipping_amount) > 0 ? `, plus ${usd(order.shipping_amount)} the buyer paid for shipping` : ''}.</b></p>
-       <p>Pack it carefully and ship it within 3 days with tracking. Then mark it shipped with the tracking number in My Orders.</p>
+       <p>Pack it carefully and ship it within 3 days with tracking${order.ship_quote ? ` (the buyer paid for ${esc(order.ship_quote.carrier)} ${esc(order.ship_quote.service)}; use that or a similar tracked service)` : ''}. Then mark it shipped with the tracking number in My Orders. The buyer's shipping payment is added to your payout.</p>
        ${shippingBlock(order.shipping)}
        <p>LockerRoom holds the payment until the buyer confirms it arrived as described, or automatically 10 days after you mark it shipped. You'll receive the sale price minus LockerRoom's ${feePct}% fee${Number(order.shipping_amount) > 0 ? ', plus the full shipping amount' : ''}.</p>`;
   await Promise.all([
