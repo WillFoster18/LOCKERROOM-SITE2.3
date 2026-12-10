@@ -98,3 +98,32 @@ footer .bottom a{color:inherit;}
 @media (max-width:600px){ .parcel-grid{grid-template-columns:1fr 1fr;} .addr-grid{grid-template-columns:1fr;} }
 .ship-fields .ship-to-checks label{display:inline-flex !important; flex-direction:row; align-items:center; gap:8px; font-family:var(--body, Inter, sans-serif) !important; font-size:14px !important; text-transform:none !important; letter-spacing:0 !important; color:var(--ink, #0A0B0D) !important; margin:0 !important;}
 .ship-fields .ship-to-checks input[type=checkbox]{width:auto !important; margin:0; accent-color:#1E4FD6;}
+
+/* ---------- Toasts and dialogs (replace browser pop-ups) ---------- */
+#toast-stack{position:fixed; right:24px; bottom:24px; z-index:2000; display:flex; flex-direction:column; gap:12px; max-width:400px; width:calc(100vw - 48px); pointer-events:none;}
+.toast{pointer-events:auto; display:flex; gap:14px; align-items:flex-start; background:var(--white); color:var(--navy); border-radius:14px; padding:16px 16px 16px 18px; box-shadow:0 12px 32px rgba(10,11,13,.16), 0 2px 6px rgba(10,11,13,.08); border:1px solid rgba(10,11,13,.06); border-left:4px solid #1E4FD6; opacity:0; transform:translateY(10px); transition:opacity .22s ease, transform .22s ease; font-family:var(--body);}
+.toast.shown{opacity:1; transform:none;}
+.toast.leaving{opacity:0; transform:translateY(6px);}
+.toast-icon{flex:0 0 32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:rgba(30,79,214,.1); color:#1E4FD6;}
+.toast-success{border-left-color:#1f9d55;}
+.toast-success .toast-icon{background:rgba(31,157,85,.12); color:#1f9d55;}
+.toast-error{border-left-color:#d62839;}
+.toast-error .toast-icon{background:rgba(214,40,57,.1); color:#d62839;}
+.toast-body{flex:1; min-width:0; padding-top:2px;}
+.toast-title{font-weight:700; font-size:15px; margin-bottom:3px;}
+.toast-msg{font-size:14px; line-height:1.45; color:#3b4350;}
+.toast-close{background:none; border:0; font-size:22px; line-height:1; color:#8a929e; cursor:pointer; padding:0 2px; margin-top:-2px;}
+.toast-close:hover{color:var(--navy);}
+
+.ui-dialog-backdrop{position:fixed; inset:0; z-index:2100; background:rgba(10,11,13,.45); display:flex; align-items:center; justify-content:center; padding:20px; animation:uiFade .15s ease;}
+.ui-dialog{background:var(--white); border-radius:18px; padding:28px; width:100%; max-width:440px; box-shadow:0 24px 60px rgba(10,11,13,.25); font-family:var(--body); color:var(--navy); animation:uiPop .18s ease;}
+.ui-dialog h3{font-family:var(--display); text-transform:uppercase; font-size:24px; letter-spacing:.01em; margin:0 0 8px;}
+.ui-dialog p{margin:0 0 18px; color:#3b4350; line-height:1.5; font-size:15px;}
+.ui-dialog-input{width:100%; box-sizing:border-box; padding:12px 14px; border:1px solid var(--snow-2); border-radius:10px; font:inherit; font-size:15px; margin-bottom:18px; resize:vertical;}
+.ui-dialog-input:focus{outline:2px solid var(--gate-blue); outline-offset:1px; border-color:transparent;}
+.ui-dialog-actions{display:flex; justify-content:flex-end; gap:10px;}
+.ui-dialog .btn-ghost{color:var(--navy); border-color:var(--frost);}
+.btn-danger{background:#d62839; color:#fff; border:0;}
+@keyframes uiFade{from{opacity:0}to{opacity:1}}
+@keyframes uiPop{from{opacity:0; transform:translateY(8px) scale(.98)}to{opacity:1; transform:none}}
+@media (max-width:600px){ #toast-stack{right:12px; left:12px; bottom:12px; width:auto; max-width:none;} .ui-dialog{padding:22px;} }

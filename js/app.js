@@ -167,13 +167,14 @@ async function submitProfile(event){
       saveLocalProfile(currentProfile);
     }
   } catch (err) {
-    alert('Could not save your profile: ' + err.message);
+    notifyError(err.message, "Couldn't save your profile");
     return;
   }
 
   closeProfileModal();
   rerenderAll();
   updateProfileBadge();
+  notify('Fit Confidence scores are now matched to you on every listing.', 'success', 'Racer profile saved');
 }
 
 function updateProfileBadge(){
@@ -182,10 +183,69 @@ function updateProfileBadge(){
   badge.textContent = currentProfile ? 'Edit Racer Profile' : 'Set Up Racer Profile';
 }
 
+
+/* ---------------- On-site messages (replace browser alert/confirm/prompt) ---------------- */
+const UI_ICONS = {
+  success: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  error:   '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 7v6"/><circle cx="12" cy="17" r="0.6" fill="currentColor"/></svg>',
+  info:    '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 11v6"/><circle cx="12" cy="7.5" r="0.6" fill="currentColor"/></svg>',
+};
+
+function notify(message, type = 'info', title = '') {
+  let stack = document.getElementById('toast-stack');
+  if (!stack) {
+    stack = document.createElement('div');
+    stack.id = 'toast-stack';
+    stack.setAttribute('aria-live', 'polite');
+    document.body.appendChild(stack);
+  }
+  const t = document.createElement('div');
+  t.className = `toast toast-${type}`;
+  t.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  t.innerHTML = `<div class="toast-icon">${UI_ICONS[type] || UI_ICONS.info}</div>
+    <div class="toast-body">${title ? `<div class="toast-title">${esc(title)}</div>` : ''}<div class="toast-msg">${esc(message)}</div></div>
+    <button class="toast-close" aria-label="Dismiss">&times;</button>`;
+  const close = () => { t.classList.add('leaving'); setTimeout(() => t.remove(), 220); };
+  t.querySelector('.toast-close').onclick = close;
+  stack.appendChild(t);
+  requestAnimationFrame(() => t.classList.add('shown'));
+  setTimeout(close, type === 'error' ? 9000 : 6000);
+}
+function notifyError(message, title = "That didn't work") { notify(message, 'error', title); }
+
+function uiDialog({ title, message, confirmText = 'OK', cancelText = 'Cancel', input = null, danger = false }) {
+  return new Promise(resolve => {
+    const wrap = document.createElement('div');
+    wrap.className = 'ui-dialog-backdrop';
+    wrap.innerHTML = `<div class="ui-dialog" role="dialog" aria-modal="true">
+      ${title ? `<h3>${esc(title)}</h3>` : ''}
+      ${message ? `<p>${esc(message)}</p>` : ''}
+      ${input ? `<${input.multiline ? 'textarea rows="4"' : 'input type="text"'} class="ui-dialog-input" placeholder="${esc(input.placeholder || '')}">${input.multiline ? '</textarea>' : ''}` : ''}
+      <div class="ui-dialog-actions">
+        ${cancelText ? `<button class="btn btn-ghost ui-cancel" type="button">${esc(cancelText)}</button>` : ''}
+        <button class="btn ${danger ? 'btn-danger' : 'btn-primary'} ui-ok" type="button">${esc(confirmText)}</button>
+      </div></div>`;
+    document.body.appendChild(wrap);
+    const field = wrap.querySelector('.ui-dialog-input');
+    if (field && input && input.value != null) field.value = input.value;
+    const done = (val) => { wrap.remove(); document.removeEventListener('keydown', onKey); resolve(val); };
+    const ok = () => done(input ? field.value : true);
+    const cancel = () => done(input ? null : false);
+    const onKey = (e) => { if (e.key === 'Escape') cancel(); if (e.key === 'Enter' && !(input && input.multiline)) ok(); };
+    document.addEventListener('keydown', onKey);
+    wrap.querySelector('.ui-ok').onclick = ok;
+    const c = wrap.querySelector('.ui-cancel'); if (c) c.onclick = cancel;
+    wrap.addEventListener('click', e => { if (e.target === wrap) cancel(); });
+    setTimeout(() => (field || wrap.querySelector('.ui-ok')).focus(), 30);
+  });
+}
+const askConfirm = (title, message, opts = {}) => uiDialog({ title, message, ...opts });
+const askInput = (title, message, opts = {}) => uiDialog({ title, message, confirmText: opts.confirmText || 'Save', input: { placeholder: opts.placeholder, value: opts.value, multiline: opts.multiline } });
+
 /* ---------------- Auth ---------------- */
 function openAuthModal(){
   if (!Backend.isConfigured) {
-    alert("Sign-in is temporarily unavailable. Please try again later.");
+    notifyError("Sign-in is down for a moment. Please try again shortly.", "Can't sign in right now");
     return;
   }
   if (currentUser) {
@@ -208,7 +268,8 @@ async function handleAuthSubmit(event, mode){
   try {
     if (mode === 'signup') {
       await Backend.signUp(email, password);
-      alert('Account created. Check your email if Supabase has email confirmation turned on, then sign in.');
+      closeAuthModal();
+      notify(`We sent a confirmation link to ${email}. Click it, then sign in to get started.`, 'success', 'Check your inbox');
     } else {
       await Backend.signIn(email, password);
       currentUser = await Backend.getCurrentUser();
@@ -218,9 +279,10 @@ async function handleAuthSubmit(event, mode){
       rerenderAll();
       onSignedInUserChanged();
       closeAuthModal();
+      notify("You're signed in.", 'success', 'Welcome back');
     }
   } catch (err) {
-    alert('Authentication error: ' + err.message);
+    notifyError(err.message, mode === 'signup' ? "Couldn't create your account" : "Couldn't sign you in");
   }
 }
 
@@ -562,7 +624,7 @@ async function showDetail(id){
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Shipping not set up for this listing</button>`
           : `${shipChoiceHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price} + shipping</button>`}
         ${!isSample(l) && !(currentUser && l.sellerId === currentUser.id) ? `<p class="legal-agree" style="margin-top:10px; width:100%;">Used gear, sold by an independent seller. By buying, you agree to the <a href="#" data-view="terms" onclick="event.preventDefault(); switchView('terms')">Terms</a> and <a href="#" onclick="event.preventDefault(); switchView('refunds')">Buyer Protection Policy</a>.</p>` : ''}
-        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="alert('Messaging sellers is coming soon.')">Message Seller</button>
+        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="notify('You\'ll be able to message sellers directly very soon.', 'info', 'Coming soon')">Message Seller</button>
       </div>
     </div>
   `;
@@ -587,23 +649,23 @@ async function showDetail(id){
 /* ---------------- Checkout (Stripe) ---------------- */
 async function handleBuyNow(listingId){
   if (!Backend.isConfigured) {
-    alert('Checkout is temporarily unavailable. Please try again later.');
+    notifyError('Checkout is down for a moment. Please try again shortly.', "Can't check out right now");
     return;
   }
   if (!currentUser) {
-    alert('Sign in first to buy something.');
+    notify('Sign in or create a free account to buy gear.', 'info', 'Sign in to continue');
     openAuthModal();
     return;
   }
 
   const shipSel = document.querySelector('input[name="ship-to"]:checked');
-  if (!shipSel) { alert('Choose where the item is shipping to.'); return; }
+  if (!shipSel) { notify('Choose Canada or the US under "Shipping to".', 'info', 'Where should it ship?'); return; }
   const shipTo = shipSel.value;
   const listing = listings.find(x => String(x.id) === String(listingId));
   let postal;
   if (listing && listing.parcel) {
     if (!currentQuote || currentQuote.listingId !== listingId || currentQuote.country !== shipTo) {
-      alert('Enter your postal or ZIP code and get the shipping price first.');
+      notify('Enter your postal or ZIP code and tap "Get shipping price" first.', 'info', 'Shipping price needed');
       return;
     }
     postal = currentQuote.postal;
@@ -623,7 +685,7 @@ async function handleBuyNow(listingId){
     if (!res.ok) throw new Error(data.error || 'Checkout failed.');
     window.location.href = data.url;
   } catch (err) {
-    alert('Could not start checkout: ' + err.message);
+    notifyError(err.message, "Couldn't start checkout");
   }
 }
 
@@ -631,10 +693,10 @@ function checkCheckoutRedirect(){
   const params = new URLSearchParams(window.location.search);
   const checkout = params.get('checkout');
   if (checkout === 'success') {
-    alert('Payment complete. Thanks for your order! You can track it under My Orders.');
+    setTimeout(() => notify("Your payment went through and the seller has been told to ship. We'll email you the tracking number as soon as it's on its way.", 'success', 'Order placed. Thank you!'), 400);
     pendingViewAfterInit = 'orders';
   } else if (checkout === 'cancel') {
-    alert('Checkout was cancelled — no payment was made. The item stays reserved for up to 30 minutes, then goes back on sale.');
+    setTimeout(() => notify('No payment was made. The item is held for you for up to 30 minutes if you change your mind.', 'info', 'Checkout cancelled'), 400);
   }
   if (params.get('view') === 'orders') pendingViewAfterInit = 'orders';
   const payouts = params.get('payouts');
@@ -656,7 +718,7 @@ function checkCheckoutRedirect(){
 function onProofRunFileSelected(input){
   const file = input.files && input.files[0];
   if (!file) return;
-  if (!file.type.startsWith('video/')) { alert('Please choose a video file for the Proof Run.'); return; }
+  if (!file.type.startsWith('video/')) { notify('Choose a video file for your Proof Run.', 'info', 'Video needed'); return; }
 
   pendingProofFile = file;
   const preview = document.getElementById('sell-proof-preview');
@@ -668,29 +730,29 @@ async function handleListingSubmit(event){
   event.preventDefault();
 
   if (!Backend.isConfigured) {
-    alert('Listing is temporarily unavailable. Please try again later.');
+    notifyError('Listing is down for a moment. Please try again shortly.', "Can't list right now");
     return;
   }
   if (!currentUser) {
-    alert('Sign in first so the listing can be attached to your account.');
+    notify('Sign in or create a free account so the listing is tied to you.', 'info', 'Sign in to list gear');
     openAuthModal();
     return;
   }
 
   const payoutStatus = await getPayoutStatus();
   if (!payoutStatus || !payoutStatus.ready) {
-    if (confirm('Before you list gear, set up payouts so you can get paid when it sells. It takes a few minutes on Stripe. Set up payouts now?')) {
+    if (await askConfirm('Set up payouts first', 'So you can get paid when it sells, connect your bank through Stripe. It takes about 5 minutes.', { confirmText: 'Set up payouts', cancelText: 'Not now' })) {
       switchView('orders');
     }
     return;
   }
 
   const f = event.target;
-  if (!document.getElementById('sell-agree').checked) { alert('Please confirm the checkbox above the Submit button before listing.'); return; }
+  if (!document.getElementById('sell-agree').checked) { notify('Tick the agreement box just above the Submit button.', 'info', 'One more step'); return; }
   const photoFiles = Array.from(document.getElementById('sell-photos-input').files || []).slice(0, 6);
-  if (!photoFiles.length) { alert('Add at least one photo. Listings with clear photos sell much faster.'); return; }
+  if (!photoFiles.length) { notify('Add at least one photo. Listings with clear photos sell much faster.', 'info', 'Photos needed'); return; }
   const displayName = f.querySelector('#sell-display-name').value.trim();
-  if (displayName.length < 2) { alert('Add the seller name buyers will see (at least 2 characters).'); return; }
+  if (displayName.length < 2) { notify('Add the seller name buyers will see (at least 2 characters).', 'info', 'Seller name needed'); return; }
   const category = f.querySelector('#sell-category').value;
   const discipline = f.querySelector('#sell-discipline').value;
   const brand = f.querySelector('#sell-brand').value;
@@ -698,16 +760,16 @@ async function handleListingSubmit(event){
   const condition = f.querySelector('#sell-condition').value;
   const racesUsed = parseInt(f.querySelector('#sell-races-used').value, 10) || 0;
   const price = parseFloat(f.querySelector('#sell-price').value) || 0;
-  if (!brand.trim() || !modelSize.trim()) { alert('Add the brand and the model/size so buyers know what it is.'); return; }
-  if (!(price >= 1)) { alert('Add an asking price of at least $1.'); return; }
+  if (!brand.trim() || !modelSize.trim()) { notify('Add the brand and the model or size so buyers know exactly what it is.', 'info', 'Brand and model needed'); return; }
+  if (!(price >= 1)) { notify('Add an asking price of at least $1.', 'info', 'Price needed'); return; }
   const shipsTo = [];
   if (f.querySelector('#sell-ships-ca').checked) shipsTo.push('CA');
   if (f.querySelector('#sell-ships-us').checked) shipsTo.push('US');
-  if (!shipsTo.length) { alert('Choose at least one country you ship to.'); return; }
+  if (!shipsTo.length) { notify('Tick Canada, the US, or both.', 'info', 'Where will you ship?'); return; }
   const num = (id) => Number(String(f.querySelector(id).value).replace(',', '.'));
   const parcel = { length: num('#sell-parcel-l'), width: num('#sell-parcel-w'), height: num('#sell-parcel-h'), weight: num('#sell-parcel-kg') };
   if (!(parcel.length > 0 && parcel.width > 0 && parcel.height > 0 && parcel.weight > 0) || parcel.length > 250 || parcel.weight > 30) {
-    alert('Enter the boxed size in cm and the weight in kg (max 250 cm long, 30 kg).'); return;
+    notify('Enter the boxed size in cm and the weight in kg (up to 250 cm long and 30 kg).', 'info', 'Box size needed'); return;
   }
   const v = (id) => f.querySelector(id).value.trim();
   const shipFrom = {
@@ -716,7 +778,7 @@ async function handleListingSubmit(event){
     country: f.querySelector('#sf-country').value, phone: v('#sf-phone'),
   };
   if (shipFrom.name.length < 2 || shipFrom.street1.length < 3 || shipFrom.city.length < 2 || shipFrom.state.length < 2 || shipFrom.zip.length < 3 || shipFrom.phone.replace(/\D/g,'').length < 7) {
-    alert('Add your full ship-from address and phone number. It stays private and is only used for shipping rates and your labels.'); return;
+    notify('Add your full ship-from address and phone number. It stays private and is only used to price shipping.', 'info', 'Ship-from address needed'); return;
   }
 
   const listing = {
@@ -750,13 +812,13 @@ async function handleListingSubmit(event){
     }
     await loadListings();
     rerenderAll();
-    alert('Listing published.');
+    notify("Racers can now find it in Browse. We'll email you the moment it sells.", 'success', 'Your gear is live');
     f.reset();
     document.getElementById('sell-proof-preview').innerHTML = '';
     document.getElementById('sell-photos-preview').innerHTML = '';
     switchView('browse');
   } catch (err) {
-    alert('Could not publish listing: ' + err.message);
+    notifyError(err.message, "Couldn't publish your listing");
   } finally {
     if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Listing'; }
   }
@@ -764,7 +826,7 @@ async function handleListingSubmit(event){
 
 function onListingPhotosSelected(input){
   const files = Array.from(input.files || []);
-  if (files.length > 6) alert('Only the first 6 photos will be used.');
+  if (files.length > 6) notify('Listings can have up to 6 photos, so the first 6 will be used.', 'info');
   const row = document.getElementById('sell-photos-preview');
   row.innerHTML = files.slice(0, 6).map(f => `<img src="${URL.createObjectURL(f)}" alt="">`).join('');
 }
@@ -776,27 +838,29 @@ function showDetailPhoto(thumb, url){
 }
 
 async function removeMyListing(listingId){
-  if (!confirm('Remove this listing? Buyers will no longer see it.')) return;
+  if (!(await askConfirm('Remove this listing?', "Buyers won't see it anymore. You can always list it again.", { confirmText: 'Remove listing', danger: true }))) return;
   try {
     await Backend.removeListing(listingId);
     await loadListings();
     rerenderAll();
     switchView('browse');
-  } catch (e) { alert('Could not remove the listing: ' + e.message); }
+    notify('Your listing has been taken down.', 'success', 'Listing removed');
+  } catch (e) { notifyError(e.message, "Couldn't remove the listing"); }
 }
 
 async function editListingPrice(listingId){
   const l = listings.find(x => String(x.id) === String(listingId));
-  const input = prompt('New price in USD:', l ? l.price : '');
+  const input = await askInput('Change your price', 'New asking price in USD.', { value: l ? l.price : '', placeholder: 'e.g. 450' });
   if (input === null) return;
   const price = Math.round(parseFloat(input) * 100) / 100;
-  if (!(price >= 1)) { alert('Enter a price of at least $1.'); return; }
+  if (!(price >= 1)) { notify('Enter a price of at least $1.', 'info', 'Price needed'); return; }
   try {
     await Backend.updateListingPrice(listingId, price);
     await loadListings();
     rerenderAll();
     showDetail(listingId);
-  } catch (e) { alert('Could not update the price: ' + e.message); }
+    notify(`Now listed at $${price}.`, 'success', 'Price updated');
+  } catch (e) { notifyError(e.message, "Couldn't update the price"); }
 }
 
 /* ---------------- Seller fee rate ---------------- */
@@ -862,27 +926,27 @@ async function getPayoutStatus(){
 async function startPayoutOnboarding(){
   const countryEl = document.getElementById('payout-country');
   const country = countryEl ? countryEl.value : undefined;
-  if (countryEl && !country) { alert('Choose the country your bank account is in.'); return; }
-  if (countryEl && !confirm(`Set up payouts to a bank in ${country === 'CA' ? 'Canada' : 'the United States'}? Stripe can't change this later.`)) return;
+  if (countryEl && !country) { notify('Choose the country your bank account is in.', 'info', 'Bank country needed'); return; }
+  if (countryEl && !(await askConfirm(`Bank in ${country === 'CA' ? 'Canada' : 'the United States'}?`, "Stripe can't change the country later, so double-check before continuing.", { confirmText: 'Continue to Stripe' }))) return;
   try {
     const { url } = await api('/api/payouts', { method: 'POST', body: JSON.stringify({ action: 'onboard', country }) });
     window.location.href = url;
-  } catch (e) { alert(e.message); switchView('orders'); }
+  } catch (e) { notifyError(e.message, "Couldn't open payout setup"); switchView('orders'); }
 }
 
 async function restartPayoutCountry(country){
-  if (!confirm(`Start payout setup over with a bank in ${country === 'CA' ? 'Canada' : 'the United States'}?`)) return;
+  if (!(await askConfirm('Start over?', `Set up payouts again with a bank in ${country === 'CA' ? 'Canada' : 'the United States'}.`, { confirmText: 'Start over' }))) return;
   try {
     const { url } = await api('/api/payouts', { method: 'POST', body: JSON.stringify({ action: 'onboard', country }) });
     window.location.href = url;
-  } catch (e) { alert(e.message); }
+  } catch (e) { notifyError(e.message, "Couldn't restart payout setup"); }
 }
 
 async function openPayoutDashboard(){
   try {
     const { url } = await api('/api/payouts', { method: 'POST', body: JSON.stringify({ action: 'dashboard' }) });
     window.open(url, '_blank', 'noopener');
-  } catch (e) { alert(e.message); }
+  } catch (e) { notifyError(e.message, "Couldn't open your payouts"); }
 }
 
 function esc(v){ return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -1002,15 +1066,21 @@ async function loadOrdersView(){
 }
 
 async function orderAction(orderId, action, extra = {}){
-  if (action === 'confirm' && !confirm('Confirm the gear arrived as described? This pays the seller and can\'t be undone.')) return;
+  if (action === 'confirm' && !(await askConfirm('Did it arrive as described?', "Confirming pays the seller and can't be undone. If anything's wrong, report a problem instead.", { confirmText: 'Yes, all good' }))) return;
   try {
     await api('/api/orders', { method: 'POST', body: JSON.stringify({ orderId, action, ...extra }) });
     await loadOrdersView();
-  } catch (e) { alert(e.message); }
+    const done = {
+      ship: ['Marked as shipped', "The buyer has your tracking number. You'll be paid when they confirm delivery, or automatically 10 days after shipping."],
+      confirm: ['Thanks for confirming!', "The seller is being paid. Enjoy the new gear."],
+      problem: ["We're on it", "The seller's payment is on hold, and we'll be in touch by email shortly."],
+    }[action];
+    if (done) notify(done[1], 'success', done[0]);
+  } catch (e) { notifyError(e.message); }
 }
 
-function reportProblem(orderId){
-  const note = prompt('What went wrong? (For example: not as described, damaged, never arrived.) LockerRoom will hold the seller\'s payment and contact you.');
+async function reportProblem(orderId){
+  const note = await askInput('Report a problem', "Tell us what happened: not as described, damaged, never arrived, or something else. We'll hold the seller's payment while we sort it out.", { multiline: true, confirmText: 'Send report', placeholder: 'What went wrong?' });
   if (note === null) return;
   orderAction(orderId, 'problem', { note });
 }
@@ -1018,7 +1088,7 @@ function reportProblem(orderId){
 function markShipped(orderId){
   const carrier = document.getElementById(`carrier-${orderId}`).value.trim();
   const trackingNumber = document.getElementById(`tracking-${orderId}`).value.trim();
-  if (!trackingNumber) { alert('Add a tracking number first.'); return; }
+  if (!trackingNumber) { notify('Add the tracking number so the buyer can follow the package.', 'info', 'Tracking number needed'); return; }
   orderAction(orderId, 'ship', { carrier, trackingNumber });
 }
 
