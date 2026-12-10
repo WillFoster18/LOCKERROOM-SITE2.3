@@ -50,7 +50,7 @@ async function buyLabelFor(order) {
   }
 }
 
-module.exports.config = { api: { bodyParser: false } };
+const config = { api: { bodyParser: false } };
 
 function readRawBody(req) {
   return new Promise((resolve, reject) => {
@@ -130,7 +130,7 @@ async function onDisputeCreated(dispute) {
   if (order) await emails.orderProblem(order, note);
 }
 
-module.exports = async (req, res) => {
+const handler = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).end();
 
   let event;
@@ -157,3 +157,7 @@ module.exports = async (req, res) => {
 
   res.status(200).json({ received: true });
 };
+
+module.exports = handler;
+module.exports.config = config;
+module.exports.onCheckoutCompleted = onCheckoutCompleted;

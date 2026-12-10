@@ -10,6 +10,29 @@ const {
   supabaseAdmin, AUTO_RELEASE_DAYS_AFTER_SHIPPING, requireUser, releaseOrder,
 } = require('./_lib');
 const emails = require('./_email');
+const { stripe } = require('./_lib');
+
+async function reconcilePending(userId) {
+  try {
+    const { data: pending } = await supabaseAdmin.from('orders')
+      .select('id, stripe_checkout_session_id')
+      .or(`buyer_id.eq.${userId},seller_id.eq.${userId}`)
+      .eq('status', 'pending')
+      .not('stripe_checkout_session_id', 'is', null)
+      .limit(5);
+    if (!pending || !pending.length) return;
+    const { onCheckoutCompleted } = require('./webhook');
+    for (const o of pending) {
+      const session = await stripe.checkout.sessions.retrieve(o.stripe_checkout_session_id);
+      if (session.status === 'complete' && session.payment_status === 'paid') {
+        console.log('Reconciled paid order missed by webhook', o.id);
+        await onCheckoutCompleted(session);
+      }
+    }
+  } catch (err) {
+    console.error('Reconcile failed', err.message);
+  }
+}
 
 const PUBLIC_FIELDS = 'id, listing_id, listing_name, amount, shipping_amount, ship_country, currency, fee_rate, status, shipping, tracking_carrier, tracking_number, label_url, problem_note, shipped_at, release_at, released_at, transfer_amount, transfer_currency, created_at, buyer_id, seller_id, buyer_email';
 
@@ -19,6 +42,9 @@ module.exports = async (req, res) => {
     if (!user) return res.status(401).json({ error: 'Sign in required.' });
 
     if (req.method === 'GET') {
+      // Safety net: if Stripe's webhook was missed, ask Stripe directly about
+      // this user's pending orders and finish any that were actually paid.
+      await reconcilePending(user.id);
       const visible = ['paid', 'shipped', 'releasing', 'released', 'problem', 'refunded'];
       const [purchases, sales] = await Promise.all([
         supabaseAdmin.from('orders').select(PUBLIC_FIELDS).eq('buyer_id', user.id).in('status', visible).order('created_at', { ascending: false }),
