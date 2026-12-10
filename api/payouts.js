@@ -37,8 +37,8 @@ module.exports = async (req, res) => {
         if (!SELLER_COUNTRIES.includes(chosen)) {
           return res.status(400).json({ error: 'Choose the country where your bank account is (US or Canada).' });
         }
-        // Marketplace configuration (Accounts v2): the seller is a "recipient"
-        // that only receives transfers. LockerRoom pays Stripe fees and is
+        // Marketplace configuration (Accounts v2): the seller receives transfers
+        // from LockerRoom. LockerRoom pays Stripe fees and is
         // responsible for losses; the seller gets the Stripe Express dashboard.
         const account = await stripe.v2.core.accounts.create({
           contact_email: user.email,
@@ -55,9 +55,13 @@ module.exports = async (req, res) => {
           },
           configuration: {
             recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } },
+            // Live mode requires card_payments alongside transfers for v2 accounts
+            // (v2 can't use Stripe's recipient-only agreement). Sellers still never
+            // charge cards: all charges are made by LockerRoom.
+            merchant: { capabilities: { card_payments: { requested: true } } },
           },
           metadata: { supabase_user_id: user.id },
-        }, { idempotencyKey: `seller-account-v2-${user.id}` });
+        }, { idempotencyKey: `seller-account-v2m-${user.id}` });
 
         // A double click can send two requests at once; Stripe's idempotency key
         // returns the same account to both, so just keep whichever row landed first.
@@ -87,7 +91,7 @@ module.exports = async (req, res) => {
         use_case: {
           type: 'account_onboarding',
           account_onboarding: {
-            configurations: ['recipient'],
+            configurations: ['recipient', 'merchant'],
             refresh_url: `${origin}/?payouts=refresh`,
             return_url: `${origin}/?payouts=return`,
             collection_options: { fields: 'eventually_due' },
