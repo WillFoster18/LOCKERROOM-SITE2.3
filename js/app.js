@@ -860,10 +860,20 @@ async function getPayoutStatus(){
 async function startPayoutOnboarding(){
   const countryEl = document.getElementById('payout-country');
   const country = countryEl ? countryEl.value : undefined;
+  if (countryEl && !country) { alert('Choose the country your bank account is in.'); return; }
+  if (countryEl && !confirm(`Set up payouts to a bank in ${country === 'CA' ? 'Canada' : 'the United States'}? Stripe can't change this later.`)) return;
   try {
     const { url } = await api('/api/payouts', { method: 'POST', body: JSON.stringify({ action: 'onboard', country }) });
     window.location.href = url;
   } catch (e) { alert(e.message); switchView('orders'); }
+}
+
+async function restartPayoutCountry(country){
+  if (!confirm(`Start payout setup over with a bank in ${country === 'CA' ? 'Canada' : 'the United States'}?`)) return;
+  try {
+    const { url } = await api('/api/payouts', { method: 'POST', body: JSON.stringify({ action: 'onboard', country }) });
+    window.location.href = url;
+  } catch (e) { alert(e.message); }
 }
 
 async function openPayoutDashboard(){
@@ -901,13 +911,16 @@ function renderPayoutsPanel(status){
     el.innerHTML = `<p><b>Payouts are set up.</b> When your gear sells and the buyer confirms delivery, the money goes to your bank through Stripe.</p>
       <div class="payouts-row"><button class="btn btn-dark" onclick="openPayoutDashboard()">View payouts on Stripe</button></div>`;
   } else if (status.connected) {
+    const other = status.country === 'CA' ? 'US' : 'CA';
     el.innerHTML = `<p><b>Payout setup isn't finished.</b> Stripe still needs a few details before you can get paid.</p>
-      <div class="payouts-row"><button class="btn btn-primary" onclick="startPayoutOnboarding()">Finish payout setup</button></div>`;
+      <div class="payouts-row"><button class="btn btn-primary" onclick="startPayoutOnboarding()">Finish payout setup</button></div>
+      <p class="muted" style="margin-top:10px; font-size:13px;">Bank country: ${status.country === 'CA' ? 'Canada' : 'United States'}. Wrong country?
+        <a href="#" onclick="event.preventDefault(); restartPayoutCountry('${other}')">Start over with ${other === 'CA' ? 'Canada' : 'the United States'}</a></p>`;
   } else {
     el.innerHTML = `<p>To sell on LockerRoom, connect a bank account through Stripe. LockerRoom keeps a 9% fee (5% for verified teams) and you get the rest.</p>
       <div class="payouts-row">
         <label for="payout-country" style="margin:0;">Your bank is in</label>
-        <select id="payout-country"><option value="US">United States</option><option value="CA">Canada</option></select>
+        <select id="payout-country"><option value="">Choose…</option><option value="CA">Canada</option><option value="US">United States</option></select>
         <button class="btn btn-primary" onclick="startPayoutOnboarding()">Set up payouts</button>
       </div>`;
   }

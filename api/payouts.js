@@ -32,6 +32,18 @@ module.exports = async (req, res) => {
     }
 
     if (action === 'onboard') {
+      // A seller who picked the wrong country can start over, as long as the
+      // first account was never finished (no payouts could have gone to it).
+      const wanted = String(country || '').toUpperCase();
+      if (sellerAccount && SELLER_COUNTRIES.includes(wanted) && wanted !== sellerAccount.country) {
+        const { ready } = await refreshSellerReadiness(sellerAccount);
+        if (ready) {
+          return res.status(400).json({ error: 'Your payout account is already set up. Contact LockerRoom to change its country.' });
+        }
+        console.log('Restarting seller onboarding with a new country', user.id, sellerAccount.stripe_account_id, sellerAccount.country, '->', wanted);
+        await supabaseAdmin.from('seller_accounts').delete().eq('user_id', user.id).eq('stripe_account_id', sellerAccount.stripe_account_id);
+        sellerAccount = null;
+      }
       if (!sellerAccount) {
         const chosen = String(country || '').toUpperCase();
         if (!SELLER_COUNTRIES.includes(chosen)) {
@@ -61,7 +73,7 @@ module.exports = async (req, res) => {
             merchant: { capabilities: { card_payments: { requested: true } } },
           },
           metadata: { supabase_user_id: user.id },
-        }, { idempotencyKey: `seller-account-v2m-${user.id}` });
+        }, { idempotencyKey: `seller-account-v2m-${user.id}-${chosen}` });
 
         // A double click can send two requests at once; Stripe's idempotency key
         // returns the same account to both, so just keep whichever row landed first.
