@@ -698,6 +698,8 @@ async function handleListingSubmit(event){
   const condition = f.querySelector('#sell-condition').value;
   const racesUsed = parseInt(f.querySelector('#sell-races-used').value, 10) || 0;
   const price = parseFloat(f.querySelector('#sell-price').value) || 0;
+  if (!brand.trim() || !modelSize.trim()) { alert('Add the brand and the model/size so buyers know what it is.'); return; }
+  if (!(price >= 1)) { alert('Add an asking price of at least $1.'); return; }
   const shipsTo = [];
   if (f.querySelector('#sell-ships-ca').checked) shipsTo.push('CA');
   if (f.querySelector('#sell-ships-us').checked) shipsTo.push('US');

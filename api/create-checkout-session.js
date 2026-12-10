@@ -107,7 +107,10 @@ module.exports = async (req, res) => {
       line_items: [{
         price_data: {
           currency: 'usd',
-          product_data: { name: listing.name, description: listing.meta || undefined },
+          product_data: {
+            name: (String(listing.name || '').trim() || `${listing.category || 'Gear'} on LockerRoom`).slice(0, 250),
+            description: String(listing.meta || '').trim() || undefined,
+          },
           unit_amount: Math.round(price * 100),
         },
         quantity: 1,
