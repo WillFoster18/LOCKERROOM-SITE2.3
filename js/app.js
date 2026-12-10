@@ -33,7 +33,8 @@ const DEMO_LISTINGS = [
     raw:{category:'Skis', discipline:'Slalom', lengthCm:160, racesUsed:9}},
 ];
 
-let listings = DEMO_LISTINGS;
+// Sample listings are only shown when running locally without a backend.
+let listings = [];
 let proofOnly = listings.filter(l => l.proof);
 
 /* ---------------- Session state ---------------- */
@@ -85,7 +86,7 @@ async function loadListings(){
         raw: row.raw || {},
       }));
     } else {
-      listings = DEMO_LISTINGS; // empty database yet — show demo data so the site isn't blank
+      listings = []; // no real listings yet: show empty states, never fake gear
     }
   } else {
     listings = DEMO_LISTINGS;
@@ -301,6 +302,15 @@ function renderCard(l, i){
 function renderBrowse(filter='all'){
   const el = document.getElementById('browse-grid');
   const items = filter==='all' ? listings : listings.filter(l=>l.cat===filter);
+  if (!items.length) {
+    const what = filter==='all' ? 'gear' : ({Skis:'skis',Boots:'boots',Suits:'race suits',Poles:'poles or protection'}[filter] || 'gear');
+    el.innerHTML = `<div class="empty-state">
+      <h3>No ${what} listed yet</h3>
+      <p>LockerRoom just launched. Be one of the first racers to list your gear.</p>
+      <button class="btn btn-primary" data-view="sell" onclick="switchView('sell')">List Your Gear</button>
+    </div>`;
+    return;
+  }
   el.innerHTML = items.map((l,i)=>renderCard(l,i)).join('');
 }
 
@@ -333,9 +343,8 @@ async function renderProofFeed(){
     }
   }
 
-  // Fall back to demo Proof Run listings (no real video yet, just a preview card)
-  // when the backend isn't configured or there's no real footage uploaded yet.
-  if (!entries.length) {
+  // Local preview only (no backend): show sample Proof Run cards.
+  if (!entries.length && !Backend.isConfigured) {
     entries = proofOnly.map((l, i) => ({ videoUrl: null, listing: l, gradIndex: i }));
   }
 
@@ -402,7 +411,10 @@ function setupFeedObserver(){
 }
 
 function renderHomeProof(){
-  document.getElementById('home-proof-strip').innerHTML = proofOnly.slice(0,5).map((l,i)=>renderProofCard(l,i)).join('');
+  const strip = document.getElementById('home-proof-strip');
+  strip.innerHTML = proofOnly.length
+    ? proofOnly.slice(0,5).map((l,i)=>renderProofCard(l,i)).join('')
+    : `<div class="empty-state empty-state-inline"><p>The first Proof Runs will show up here as racers list their gear.</p></div>`;
 }
 
 function scoreBarClass(v){ return v < 75 ? 'yellow' : ''; }
