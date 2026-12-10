@@ -47,3 +47,8 @@ drop trigger if exists listings_stamp_seller_name on listings;
 create trigger listings_stamp_seller_name
   before insert or update of seller_id, seller_name on listings
   for each row execute function stamp_listing_seller_name();
+
+-- Trigger-only helpers: nobody needs to call these directly.
+revoke execute on function public.stamp_listing_team() from public, anon, authenticated;
+revoke execute on function public.stamp_listing_seller_name() from public, anon, authenticated;
+revoke execute on function public.refresh_team_listings() from public, anon, authenticated;
