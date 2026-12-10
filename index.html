@@ -35,7 +35,12 @@
       <button onclick="openProfileModal()"><span id="profile-nav-label">Set Up Racer Profile</span></button>
       <button onclick="openAuthModal()"><span id="auth-nav-label">Sign In</span></button>
     </nav>
-    <button class="nav-cta" data-view="sell">List Your Gear</button>
+    <div class="nav-right">
+      <button class="nav-cta" data-view="sell">List Your Gear</button>
+      <button class="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" onclick="toggleMobileMenu()">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
   </div>
 </header>
 
@@ -92,7 +97,7 @@
       <button class="modal-close" onclick="closeAuthModal()" aria-label="Close">&times;</button>
     </div>
     <p class="modal-sub">Sign in to save your racer profile to your account and publish real listings.</p>
-    <form id="auth-form">
+    <form id="auth-form" onsubmit="handleAuthSubmit(event,'signin')">
       <div>
         <label>Email</label>
         <input type="email" id="auth-email" placeholder="you@example.com" required>
@@ -101,10 +106,11 @@
         <label>Password</label>
         <input type="password" id="auth-password" placeholder="At least 6 characters" required minlength="6">
       </div>
-      <div style="display:flex; gap:10px; margin-top:18px;">
-        <button type="button" class="btn btn-primary" style="flex:1;" onclick="handleAuthSubmit(event,'signin')">Sign In</button>
-        <button type="button" class="btn btn-ghost" style="flex:1; color:var(--navy); border-color:var(--frost);" onclick="handleAuthSubmit(event,'signup')">Create Account</button>
+      <div class="auth-actions">
+        <button type="button" class="btn btn-primary" onclick="handleAuthSubmit(event,'signin')">Sign In</button>
+        <button type="button" class="btn btn-ghost" onclick="handleAuthSubmit(event,'signup')">Create Account</button>
       </div>
+      <p class="auth-note">New here? Enter your email and a password, then tap <b>Create Account</b>.</p>
     </form>
   </div>
 </div>
@@ -195,7 +201,7 @@
         <div class="eyebrow">Platform comparison</div>
         <h2>A marketplace built for racing, not general resale.</h2>
       </div>
-      <table class="compare-table">
+      <div class="table-scroll"><table class="compare-table">
         <thead><tr><th>&nbsp;</th><th>LockerRoom</th><th>Generalist Marketplaces</th></tr></thead>
         <tbody>
           <tr><td>Seller fee</td><td class="hl">9% (5% for verified teams)</td><td class="no">13–15%</td></tr>
@@ -205,7 +211,7 @@
           <tr><td>US &amp; Canada sellers</td><td class="yes">Paid out in USD or CAD</td><td class="no">Limited / manual</td></tr>
           <tr><td>Built for racers by racers</td><td class="yes">Yes</td><td class="no">General sports audience</td></tr>
         </tbody>
-      </table>
+      </table></div>
     </div>
   </section>
 

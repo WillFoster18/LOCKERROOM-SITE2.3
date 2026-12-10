@@ -338,7 +338,7 @@ function fitFor(listing){
 
 function fitChipHtml(listing){
   const fit = fitFor(listing);
-  if (fit.score == null) return `<span class="fit-chip" style="color:var(--frost-dark); background:var(--snow-2);">Set profile for Fit Score</span>`;
+  if (fit.score == null) return `<span class="fit-chip fit-chip-muted" title="Set up your racer profile to see a Fit score">Fit: add profile</span>`;
   return `<span class="fit-chip">${fit.score.toFixed(0)} Fit</span>`;
 }
 
@@ -351,7 +351,7 @@ function fmtShip(v){ return v === 0 ? 'free' : `$${Number(v).toFixed(v % 1 ? 2 :
 function shipSummary(l){
   if (l.parcel) {
     const where = l.shipsTo.length === 2 ? 'Canada & US' : l.shipsTo[0] === 'CA' ? 'Canada' : 'US';
-    return `+ shipping, calculated to your address${l.shipFrom ? ` · ships from ${l.shipFrom}` : ''} · ${where}`;
+    return `+ shipping${l.shipFrom ? ` · from ${l.shipFrom}` : ''} · to ${where}`;
   }
   const parts = [];
   if (l.shipCa != null) parts.push(`${fmtShip(l.shipCa)} to Canada`);
@@ -491,9 +491,14 @@ async function renderProofFeed(){
   }
 
   if (!entries.length) {
-    container.innerHTML = `<div class="feed-slide"><div class="feed-empty">
-      <h3>No Proof Runs yet</h3>
-      <p>Upload one from the Sell page to be the first in the feed.</p>
+    container.innerHTML = `<div class="feed-slide feed-slide-empty"><div class="feed-empty">
+      <div class="feed-empty-icon"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 5.5v13l10.5-6.5z"/></svg></div>
+      <h3>Proof Runs are coming</h3>
+      <p>Short clips of racers skiing the exact gear they're selling. Listings with a Proof Run show up here first.</p>
+      <div class="feed-empty-actions">
+        <button class="btn btn-primary" onclick="switchView('sell')">Add a Proof Run to your listing</button>
+        <button class="btn btn-ghost" onclick="switchView('browse')">Browse gear</button>
+      </div>
     </div></div>`;
     return;
   }
@@ -556,7 +561,11 @@ function renderHomeProof(){
   const strip = document.getElementById('home-proof-strip');
   strip.innerHTML = proofOnly.length
     ? proofOnly.slice(0,5).map((l,i)=>renderProofCard(l,i)).join('')
-    : `<div class="empty-state empty-state-inline"><p>The first Proof Runs will show up here as racers list their gear.</p></div>`;
+    : `<div class="proof-empty-card">
+        <div class="feed-empty-icon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 5.5v13l10.5-6.5z"/></svg></div>
+        <div><b>Be the first Proof Run.</b><span>Add a short clip when you list your gear. Buyers trust what they can see.</span></div>
+        <button class="btn btn-primary" onclick="switchView('sell')">List with a Proof Run</button>
+      </div>`;
 }
 
 function scoreBarClass(v){ return v < 75 ? 'yellow' : ''; }
@@ -1092,8 +1101,23 @@ function markShipped(orderId){
   orderAction(orderId, 'ship', { carrier, trackingNumber });
 }
 
+/* ---------------- Mobile menu ---------------- */
+function toggleMobileMenu(force){
+  const header = document.querySelector('header.site');
+  const open = typeof force === 'boolean' ? force : !header.classList.contains('menu-open');
+  header.classList.toggle('menu-open', open);
+  const btn = header.querySelector('.menu-toggle');
+  if (btn) { btn.setAttribute('aria-expanded', String(open)); btn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu'); }
+}
+document.addEventListener('click', (e) => {
+  const header = document.querySelector('header.site');
+  if (!header || !header.classList.contains('menu-open')) return;
+  if (e.target.closest('nav.links button') || !e.target.closest('header.site')) toggleMobileMenu(false);
+});
+
 /* ---------------- View switching ---------------- */
 function switchView(name){
+  toggleMobileMenu(false);
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-'+name).classList.add('active');
   document.querySelectorAll('.navbtn').forEach(b=>{

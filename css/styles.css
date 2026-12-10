@@ -431,7 +431,7 @@
   .detail-actions{display:flex; gap:12px; margin-top:8px;}
 
   /* footer */
-  footer{background:var(--navy); color:var(--frost); padding:50px 0 26px; margin-top:20px;}
+  footer{background:var(--navy); color:var(--frost); padding:50px 0 26px; margin-top:0;}
   footer .wrap{display:flex; justify-content:space-between; flex-wrap:wrap; gap:30px;}
   footer .brand{margin-bottom:14px;}
   footer p.tag{font-size:13px; max-width:280px; color:var(--frost-dark);}
