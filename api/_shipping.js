@@ -66,8 +66,20 @@ function fromAddress(a, email) {
 
 // Rates need only enough of the destination to price it. Shippo/carriers
 // accept a postal code + country; city/state help, but aren't required here.
+// The first letter of a Canadian postal code always identifies the province.
+const CA_PROVINCE_BY_LETTER = {
+  A: 'NL', B: 'NS', C: 'PE', E: 'NB', G: 'QC', H: 'QC', J: 'QC',
+  K: 'ON', L: 'ON', M: 'ON', N: 'ON', P: 'ON', R: 'MB', S: 'SK',
+  T: 'AB', V: 'BC', X: 'NT', Y: 'YT',
+};
+
 async function quoteToAddress(country, postal) {
-  const place = await lookupPlace(country, postal);
+  const place = await lookupPlace(country, postal) || {};
+  if (country === 'CA') {
+    const prov = CA_PROVINCE_BY_LETTER[postal[0]];
+    if (place.state !== prov) place.city = ''; // lookup disagreed: don't trust its city either
+    place.state = prov || '';
+  }
   return {
     name: 'Buyer', zip: postal, country,
     street1: '1 Main St', // placeholder: only the postal code, city and province/state affect the price
