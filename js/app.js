@@ -465,6 +465,7 @@ async function showDetail(id){
           : currentUser && l.sellerId === currentUser.id
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">This is your listing</button>`
           : `<button class="btn btn-primary" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price}</button>`}
+        ${!isSample(l) && !(currentUser && l.sellerId === currentUser.id) ? `<p class="legal-agree" style="margin-top:10px; width:100%;">Used gear, sold by an independent seller. By buying, you agree to the <a href="#" data-view="terms" onclick="event.preventDefault(); switchView('terms')">Terms</a> and <a href="#" onclick="event.preventDefault(); switchView('refunds')">Buyer Protection Policy</a>.</p>` : ''}
         <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="alert('Messaging sellers is coming soon.')">Message Seller</button>
       </div>
     </div>
@@ -573,6 +574,7 @@ async function handleListingSubmit(event){
   }
 
   const f = event.target;
+  if (!document.getElementById('sell-agree').checked) { alert('Please confirm the checkbox above the Submit button before listing.'); return; }
   const photoFiles = Array.from(document.getElementById('sell-photos-input').files || []).slice(0, 6);
   if (!photoFiles.length) { alert('Add at least one photo. Listings with clear photos sell much faster.'); return; }
   const displayName = f.querySelector('#sell-display-name').value.trim();

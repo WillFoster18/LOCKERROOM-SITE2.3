@@ -60,3 +60,12 @@ footer .bottom a{color:inherit;}
 .built-by{max-width:720px;}
 .built-by p{font-size:16px; line-height:1.65; color:var(--graphite); margin-bottom:14px;}
 .built-by a{color:var(--gate-blue); font-weight:600;}
+
+.legal-check{display:flex; gap:10px; align-items:flex-start; font-size:13px; color:var(--graphite); line-height:1.5; margin-bottom:12px; text-transform:none; letter-spacing:0; font-family:inherit; font-weight:400;}
+.legal-check input{margin-top:3px; flex:none; width:auto;}
+.legal-check a{color:var(--gate-blue);}
+.detail-actions{flex-wrap:wrap;}
+.detail-actions .legal-agree{flex-basis:100%; order:3; margin:4px 0 0;}
+.sell-form label.legal-check{display:flex; font-family:inherit; font-size:13px; text-transform:none; letter-spacing:0; color:var(--graphite); font-weight:400;}
+.sell-form label.legal-check input[type="checkbox"]{width:16px; height:16px; padding:0; flex:none; margin-top:2px;}
+.sell-form label.legal-check span, .sell-form label.legal-check{flex:1;}
