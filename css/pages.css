@@ -56,3 +56,7 @@ footer .bottom a{color:inherit;}
 .legal-agree{font-size:13px; color:var(--frost-dark); margin-bottom:10px;}
 .legal-agree a{color:var(--gate-blue);}
 .legal .eyebrow{color:var(--gate-blue); opacity:1;}
+
+.built-by{max-width:720px;}
+.built-by p{font-size:16px; line-height:1.65; color:var(--graphite); margin-bottom:14px;}
+.built-by a{color:var(--gate-blue); font-weight:600;}
