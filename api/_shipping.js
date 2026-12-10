@@ -84,7 +84,9 @@ async function lookupPlace(country, postal) {
     const j = await r.json();
     const p = j?.places?.[0];
     if (!p) return null;
-    return { city: p['place name'], state: p['state abbreviation'] };
+    // Canadian entries look like "Toronto (Harbourfront / CN Tower / ...)": keep the city.
+    const city = String(p['place name'] || '').split(' (')[0].split(' Central')[0].trim().slice(0, 60);
+    return { city, state: p['state abbreviation'] };
   } catch (e) {
     console.error('Postal lookup failed', e.message);
     return null;
