@@ -117,7 +117,11 @@ async function releaseOrder(orderId, fromStatuses = ['shipped']) {
     // settled amount (which may be in CAD).
     const item = Number(claimed.amount);
     const ship = Number(claimed.shipping_amount || 0);
-    const sellerShare = (item * (1 - Number(claimed.fee_rate)) + ship) / (item + ship);
+    // If LockerRoom bought the label, the buyer's shipping paid for it, so the
+    // seller gets the item share only. Otherwise the seller paid for shipping
+    // themselves and gets the shipping money too.
+    const sellerShip = claimed.label_url ? 0 : ship;
+    const sellerShare = (item * (1 - Number(claimed.fee_rate)) + sellerShip) / (item + ship);
     const transferAmount = Math.floor(gross * sellerShare);
 
     const transfer = await stripe.transfers.create({

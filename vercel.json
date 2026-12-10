@@ -1,5 +1,10 @@
 {
   "crons": [
     { "path": "/api/release-due", "schedule": "17 14 * * *" }
-  ]
+  ],
+  "functions": {
+    "api/webhook.js": { "maxDuration": 30 },
+    "api/create-checkout-session.js": { "maxDuration": 30 },
+    "api/shipping-quote.js": { "maxDuration": 30 }
+  }
 }

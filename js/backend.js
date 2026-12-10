@@ -86,6 +86,20 @@ const Backend = (() => {
     if (error) throw error;
   }
 
+  // The seller's private ship-from address (only they and the server can read it).
+  async function getShipFrom(userId) {
+    if (!client) return null;
+    const { data, error } = await client.from('seller_ship_from').select('*').eq('user_id', userId).maybeSingle();
+    if (error) { console.error(error); return null; }
+    return data;
+  }
+  async function saveShipFrom(userId, addr) {
+    if (!client) throw new Error('Backend not configured yet.');
+    const { error } = await client.from('seller_ship_from')
+      .upsert({ user_id: userId, ...addr, updated_at: new Date().toISOString() });
+    if (error) throw error;
+  }
+
   // The signed-in user's approved team name, or null.
   async function getMyTeam() {
     if (!client) return null;
@@ -215,7 +229,7 @@ const Backend = (() => {
   return {
     isConfigured,
     signUp, signIn, signOut, getCurrentUser, onAuthChange, getAccessToken,
-    getProfile, saveProfile, getMyTeam,
+    getProfile, saveProfile, getMyTeam, getShipFrom, saveShipFrom,
     fetchListings, createListing, uploadListingPhotos, removeListing, updateListingPrice,
     uploadProofRun, getProofRunsForListing, getAllProofRuns,
   };

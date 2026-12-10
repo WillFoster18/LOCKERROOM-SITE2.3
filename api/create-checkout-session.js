@@ -1,5 +1,5 @@
 /*
-  POST /api/create-checkout-session   body: { listingId, shipTo: 'CA' | 'US' }
+  POST /api/create-checkout-session   body: { listingId, shipTo: 'CA' | 'US', postal }
 
   Runs on the server (Vercel). The Stripe secret key only lives here, as an
   environment variable.
@@ -18,6 +18,7 @@ const {
   stripe, supabaseAdmin, FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM,
   requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, isVerifiedTeamSeller,
 } = require('./_lib');
+const shippingLib = require('./_shipping');
 
 const CHECKOUT_MINUTES = 30; // Stripe's minimum session lifetime
 
@@ -30,7 +31,7 @@ module.exports = async (req, res) => {
     const buyer = await requireUser(req);
     if (!buyer) return res.status(401).json({ error: 'Sign in required.' });
 
-    const { listingId, shipTo } = req.body || {};
+    const { listingId, shipTo, postal } = req.body || {};
     if (!listingId) return res.status(400).json({ error: 'Missing listingId.' });
     const country = String(shipTo || '').toUpperCase();
     if (!['CA', 'US'].includes(country)) return res.status(400).json({ error: 'Choose where the item is shipping to.' });
@@ -44,12 +45,24 @@ module.exports = async (req, res) => {
     const price = Number(listing.price);
     if (!(price >= 1)) return res.status(400).json({ error: 'This listing has an invalid price.' });
 
-    // Shipping is set by the seller per destination country and paid by the buyer.
-    const shipRaw = country === 'CA' ? listing.ship_ca : listing.ship_us;
-    if (shipRaw == null) {
-      return res.status(400).json({ error: `This seller doesn't ship to ${country === 'CA' ? 'Canada' : 'the United States'}.` });
+    // Shipping is paid by the buyer: a live carrier rate (Shippo) for listings
+    // with a box size, otherwise the seller's fixed price for that country.
+    let shipping, shipQuote = null;
+    if (listing.parcel) {
+      try {
+        shipQuote = await shippingLib.quoteForListing(listing, country, postal);
+      } catch (err) {
+        if (err.userFacing) return res.status(400).json({ error: err.message });
+        throw err;
+      }
+      shipping = shipQuote.usd;
+    } else {
+      const shipRaw = country === 'CA' ? listing.ship_ca : listing.ship_us;
+      if (shipRaw == null) {
+        return res.status(400).json({ error: `This seller doesn't ship to ${country === 'CA' ? 'Canada' : 'the United States'}.` });
+      }
+      shipping = Math.round(Number(shipRaw) * 100) / 100;
     }
-    const shipping = Math.round(Number(shipRaw) * 100) / 100;
     if (!(shipping >= 0)) return res.status(400).json({ error: 'This listing has an invalid shipping price.' });
 
     const sellerAccount = await getSellerAccount(listing.seller_id);
@@ -79,6 +92,7 @@ module.exports = async (req, res) => {
         amount: price,
         shipping_amount: shipping,
         ship_country: country,
+        ship_quote: shipQuote,
         currency: 'usd',
         fee_rate: feeRate,
         status: 'pending',
@@ -100,10 +114,13 @@ module.exports = async (req, res) => {
       }],
       customer_email: buyer.email,
       shipping_address_collection: { allowed_countries: [country] },
+      phone_number_collection: { enabled: true }, // carriers need a phone for delivery and customs
       shipping_options: [{
         shipping_rate_data: {
           type: 'fixed_amount',
-          display_name: shipping > 0 ? `Shipping to ${country === 'CA' ? 'Canada' : 'the US'} (set by seller)` : 'Free shipping',
+          display_name: shipQuote
+            ? `${shipQuote.carrier} ${shipQuote.service}`.slice(0, 100)
+            : shipping > 0 ? `Shipping to ${country === 'CA' ? 'Canada' : 'the US'} (set by seller)` : 'Free shipping',
           fixed_amount: { amount: Math.round(shipping * 100), currency: 'usd' },
         },
       }],

@@ -11,7 +11,7 @@ const {
 } = require('./_lib');
 const emails = require('./_email');
 
-const PUBLIC_FIELDS = 'id, listing_id, listing_name, amount, shipping_amount, ship_country, currency, fee_rate, status, shipping, tracking_carrier, tracking_number, problem_note, shipped_at, release_at, released_at, transfer_amount, transfer_currency, created_at, buyer_id, seller_id, buyer_email';
+const PUBLIC_FIELDS = 'id, listing_id, listing_name, amount, shipping_amount, ship_country, currency, fee_rate, status, shipping, tracking_carrier, tracking_number, label_url, problem_note, shipped_at, release_at, released_at, transfer_amount, transfer_currency, created_at, buyer_id, seller_id, buyer_email';
 
 module.exports = async (req, res) => {
   try {
@@ -27,7 +27,7 @@ module.exports = async (req, res) => {
       // Buyers don't need the seller's payout details; sellers need the shipping address.
       const strip = (o, keys) => { const c = { ...o }; keys.forEach(k => delete c[k]); return c; };
       return res.status(200).json({
-        purchases: (purchases.data || []).map(o => strip(o, ['transfer_amount', 'transfer_currency', 'fee_rate', 'buyer_email'])),
+        purchases: (purchases.data || []).map(o => strip(o, ['transfer_amount', 'transfer_currency', 'fee_rate', 'buyer_email', 'label_url'])),
         sales: sales.data || [],
       });
     }

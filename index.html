@@ -367,13 +367,14 @@
       <li>Only list items you own or are authorized to sell. No counterfeit, stolen, recalled, or unsafe items.</li>
       <li>Describe every item accurately and completely, including condition, wear, damage, repairs, boot punches, and specs. Photos and Proof Run videos must show the exact item for sale.</li>
       <li>Ship within 3 days of a sale, with tracking, to the address provided, and add the tracking number in My Orders.</li>
-      <li>Set the shipping price buyers pay for each country you ship to. That amount is all you receive for shipping: if the real cost is higher, you pay the difference.</li>
+      <li>Give an accurate ship-from address and boxed size and weight. Buyers pay the live carrier price for that box, and LockerRoom emails you a prepaid label after the sale. If you use a bigger or heavier box, or a carrier charges extra because of your packing, that cost may be deducted from your payout.</li>
+      <li>For older listings with a fixed shipping price: that amount is all you receive for shipping, and if the real cost is higher, you pay the difference.</li>
       <li>Comply with all laws that apply to your sale, including any taxes you owe on it.</li>
       <li>Complete payout setup with LockerRoom's payment processor, Stripe, and agree to the <a href="https://stripe.com/connect-account/legal" target="_blank" rel="noopener">Stripe Connected Account Agreement</a>.</li>
     </ul>
 
     <h2>4. Fees and payouts</h2>
-    <p>Listing is free. When an item sells, LockerRoom keeps a fee of 9% of the item price (5% for verified teams and academies), and the seller receives the rest. Buyers also pay the shipping price set by the seller, which goes to the seller in full and is not subject to LockerRoom's fee. LockerRoom holds the buyer's payment until the buyer confirms delivery or 10 days pass after the seller marks the order shipped, whichever comes first, unless a problem is reported. Payouts may be converted to the seller's local currency by Stripe. LockerRoom may change fees with notice.</p>
+    <p>Listing is free. When an item sells, LockerRoom keeps a fee of 9% of the item price (5% for verified teams and academies), and the seller receives the rest. Buyers also pay for shipping, which is not subject to LockerRoom's fee: when LockerRoom provides a prepaid label, the shipping payment covers that label; on listings with a fixed shipping price, it goes to the seller in full. Shipments between Canada and the US may be charged duties or taxes on delivery, which the buyer pays. LockerRoom holds the buyer's payment until the buyer confirms delivery or 10 days pass after the seller marks the order shipped, whichever comes first, unless a problem is reported. Payouts may be converted to the seller's local currency by Stripe. LockerRoom may change fees with notice.</p>
     <p><b>Payout holds, offsets, and recovery.</b> LockerRoom may delay or withhold a payout while a problem report, chargeback, or suspected violation is reviewed. If LockerRoom refunds a buyer, loses a chargeback, or incurs any cost because of a seller's item, listing, or conduct, LockerRoom may recover that amount from the seller, including by deducting it from the seller's pending or future payouts or reversing a transfer.</p>
 
     <h2>5. Buying</h2>
@@ -574,7 +575,7 @@
         </div>
         <div>
           <label>Category</label>
-          <select id="sell-category"><option>Skis</option><option>Boots</option><option>Race Suit</option><option>Poles</option><option>Protection</option></select>
+          <select id="sell-category" onchange="applyParcelPreset(true)"><option>Skis</option><option>Boots</option><option>Race Suit</option><option>Poles</option><option>Protection</option></select>
         </div>
         <div>
           <label>Discipline</label>
@@ -601,12 +602,31 @@
           <input type="text" id="sell-price" placeholder="e.g. 480">
         </div>
         <div class="full ship-fields">
-          <label>Shipping price the buyer pays (USD)</label>
-          <div class="ship-grid">
-            <div><span class="ship-sub">To Canada</span><input type="text" inputmode="decimal" id="sell-ship-ca" placeholder="e.g. 35"></div>
-            <div><span class="ship-sub">To the US</span><input type="text" inputmode="decimal" id="sell-ship-us" placeholder="e.g. 55"></div>
+          <label>Shipping (buyer pays the live carrier price)</label>
+          <p class="ship-hint" style="margin:0 0 10px;">Buyers see the real Canada Post / UPS price to their address. When it sells, we email you a prepaid label, so you just box it and drop it off.</p>
+          <div class="ship-sub">Ships to</div>
+          <div class="ship-to-checks">
+            <label><input type="checkbox" id="sell-ships-ca" checked> Canada</label>
+            <label><input type="checkbox" id="sell-ships-us" checked> United States</label>
           </div>
-          <p class="ship-hint">Look up the price at Canada Post, UPS or your carrier for your boxed item, and add a little for packing. You keep 100% of shipping. LockerRoom's fee only applies to the item price. Leave a country blank if you won't ship there, or enter 0 for free shipping.</p>
+          <div class="ship-sub" style="margin-top:12px;">Boxed size and weight <span style="color:#8a929e;">(filled in for the category; adjust if your box is bigger)</span></div>
+          <div class="parcel-grid">
+            <div><span class="ship-sub">Length (cm)</span><input type="text" inputmode="decimal" id="sell-parcel-l"></div>
+            <div><span class="ship-sub">Width (cm)</span><input type="text" inputmode="decimal" id="sell-parcel-w"></div>
+            <div><span class="ship-sub">Height (cm)</span><input type="text" inputmode="decimal" id="sell-parcel-h"></div>
+            <div><span class="ship-sub">Weight (kg)</span><input type="text" inputmode="decimal" id="sell-parcel-kg"></div>
+          </div>
+          <div class="ship-sub" style="margin-top:14px;">Ship-from address <span style="color:#8a929e;">(private: only used for rates and your labels; buyers just see your city)</span></div>
+          <div class="addr-grid">
+            <div class="full"><span class="ship-sub">Full name</span><input type="text" id="sf-name" autocomplete="name"></div>
+            <div class="full"><span class="ship-sub">Street address</span><input type="text" id="sf-street1" autocomplete="address-line1"></div>
+            <div class="full"><span class="ship-sub">Apt, unit (optional)</span><input type="text" id="sf-street2" autocomplete="address-line2"></div>
+            <div><span class="ship-sub">City</span><input type="text" id="sf-city" autocomplete="address-level2"></div>
+            <div><span class="ship-sub">Province / State</span><input type="text" id="sf-state" placeholder="e.g. ON or NY" autocomplete="address-level1"></div>
+            <div><span class="ship-sub">Postal / ZIP code</span><input type="text" id="sf-zip" autocomplete="postal-code"></div>
+            <div><span class="ship-sub">Country</span><select id="sf-country"><option value="CA">Canada</option><option value="US">United States</option></select></div>
+            <div class="full"><span class="ship-sub">Phone (for the carrier)</span><input type="tel" id="sf-phone" autocomplete="tel"></div>
+          </div>
         </div>
         <div class="full">
           <label>Fit Notes for the AI Engine</label>

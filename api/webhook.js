@@ -17,6 +17,34 @@
 
 const { stripe, supabaseAdmin } = require('./_lib');
 const emails = require('./_email');
+const shippingLib = require('./_shipping');
+
+// Buy the shipping label right after payment, for listings with live shipping.
+// Never throws: if it fails, the seller ships on their own and LockerRoom is told.
+async function buyLabelFor(order) {
+  if (!order.ship_quote) return order;
+  try {
+    const { data: listing } = await supabaseAdmin.from('listings')
+      .select('id, name, price, parcel, seller_id').eq('id', order.listing_id).maybeSingle();
+    if (!listing?.parcel) return order;
+    const label = await shippingLib.buyLabel(order, listing, order.buyer_email);
+    const { data: updated } = await supabaseAdmin.from('orders').update({
+      label_url: label.labelUrl,
+      tracking_carrier: label.carrier,
+      tracking_number: label.trackingNumber,
+      shippo_transaction_id: label.transactionId,
+      updated_at: now(),
+    }).eq('id', order.id).select('*').single();
+    return updated || order;
+  } catch (err) {
+    console.error('Label purchase failed for order', order.id, err.message);
+    const { data: updated } = await supabaseAdmin.from('orders')
+      .update({ label_error: String(err.message).slice(0, 500), updated_at: now() })
+      .eq('id', order.id).select('*').single();
+    await emails.labelFailed(updated || order).catch(() => {});
+    return updated || order;
+  }
+}
 
 module.exports.config = { api: { bodyParser: false } };
 
@@ -37,7 +65,10 @@ async function onCheckoutCompleted(session) {
   if (!orderId) return;
 
   const paymentIntent = await stripe.paymentIntents.retrieve(session.payment_intent);
-  const shipping = session.collected_information?.shipping_details || session.shipping_details || null;
+  const shippingDetails = session.collected_information?.shipping_details || session.shipping_details || null;
+  const shipping = shippingDetails
+    ? { ...shippingDetails, phone: session.customer_details?.phone || shippingDetails.phone || null }
+    : null;
 
   const { data: order } = await supabaseAdmin
     .from('orders')
@@ -57,7 +88,10 @@ async function onCheckoutCompleted(session) {
   if (order?.listing_id) {
     await supabaseAdmin.from('listings').update({ status: 'sold' }).eq('id', order.listing_id);
   }
-  if (order) await emails.orderPaid(order);
+  if (order) {
+    const withLabel = await buyLabelFor({ ...order, shipping: order.shipping || shipping });
+    await emails.orderPaid(withLabel);
+  }
 }
 
 async function onCheckoutExpired(session) {

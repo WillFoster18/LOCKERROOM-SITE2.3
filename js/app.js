@@ -78,6 +78,9 @@ async function loadListings(){
         price: row.price,
         shipCa: row.ship_ca == null ? null : Number(row.ship_ca),
         shipUs: row.ship_us == null ? null : Number(row.ship_us),
+        parcel: row.parcel || null,
+        shipsTo: Array.isArray(row.ships_to) ? row.ships_to : [],
+        shipFrom: row.ship_from_region || '',
         seller: row.seller_name || 'LockerRoom Seller',
         team: row.seller_team_name || null,
         sellerId: row.seller_id,
@@ -284,6 +287,10 @@ function isSample(l){ return String(l.id).startsWith('demo-'); }
 
 function fmtShip(v){ return v === 0 ? 'free' : `$${Number(v).toFixed(v % 1 ? 2 : 0)}`; }
 function shipSummary(l){
+  if (l.parcel) {
+    const where = l.shipsTo.length === 2 ? 'Canada & US' : l.shipsTo[0] === 'CA' ? 'Canada' : 'US';
+    return `+ shipping, calculated to your address${l.shipFrom ? ` · ships from ${l.shipFrom}` : ''} · ${where}`;
+  }
   const parts = [];
   if (l.shipCa != null) parts.push(`${fmtShip(l.shipCa)} to Canada`);
   if (l.shipUs != null) parts.push(`${fmtShip(l.shipUs)} to the US`);
@@ -299,6 +306,51 @@ function shipChoiceHtml(l){
       : `<label><input type="radio" name="ship-to" value="${code}" data-ship="${v}" ${preferred === code ? 'checked' : ''} onchange="updateBuyTotal(${Number(l.price)})"> ${label} · ${fmtShip(v)} shipping</label>`).join('')}
     </div></div>`;
 }
+let currentQuote = null; // { listingId, country, postal, usd }
+
+function liveShipHtml(l){
+  const opts = [['CA','Canada'],['US','United States']];
+  const only = l.shipsTo.length === 1 ? l.shipsTo[0] : null;
+  return `<div style="width:100%;"><b style="font-size:14px;">Shipping to</b>
+    <div class="ship-choice">${opts.map(([code,label]) => l.shipsTo.includes(code)
+      ? `<label><input type="radio" name="ship-to" value="${code}" ${only === code ? 'checked' : ''} onchange="currentQuote=null; updateLiveTotal(${Number(l.price)})"> ${label}</label>`
+      : `<label class="disabled"><input type="radio" name="ship-to" disabled> ${label} <span style="color:#5b6472;">(not offered)</span></label>`).join('')}
+    </div>
+    <div class="quote-row">
+      <input type="text" id="ship-postal" placeholder="Postal / ZIP code" autocomplete="postal-code" onkeydown="if(event.key==='Enter'){event.preventDefault(); getShipQuote('${l.id}', ${Number(l.price)});}" oninput="currentQuote=null; updateLiveTotal(${Number(l.price)})">
+      <button class="btn btn-ghost" type="button" style="color:var(--navy); border-color:var(--frost);" onclick="getShipQuote('${l.id}', ${Number(l.price)})">Get shipping price</button>
+    </div>
+    <div id="ship-quote-result" class="quote-result"></div>
+  </div>`;
+}
+
+async function getShipQuote(listingId, price){
+  const sel = document.querySelector('input[name="ship-to"]:checked');
+  const postal = (document.getElementById('ship-postal')?.value || '').trim();
+  const out = document.getElementById('ship-quote-result');
+  if (!sel) { out.textContent = 'Choose Canada or the US first.'; return; }
+  if (!postal) { out.textContent = 'Enter your postal or ZIP code.'; return; }
+  out.textContent = 'Getting live rates…';
+  try {
+    const qs = new URLSearchParams({ listingId, country: sel.value, postal });
+    const res = await fetch(`/api/shipping-quote?${qs}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Could not get a shipping price.');
+    currentQuote = { listingId, country: sel.value, postal, usd: data.usd };
+    out.innerHTML = `<b>$${data.usd} shipping</b> to ${esc(data.zip)} · ${esc(data.carrier)} ${esc(data.service)}${data.days ? `, about ${data.days} business day${data.days === 1 ? '' : 's'}` : ''}`;
+  } catch (e) {
+    currentQuote = null;
+    out.textContent = e.message;
+  }
+  updateLiveTotal(price);
+}
+
+function updateLiveTotal(price){
+  const btn = document.getElementById('buy-now-btn');
+  if (!btn) return;
+  btn.textContent = currentQuote ? `Buy Now — $${(price + currentQuote.usd).toFixed((price + currentQuote.usd) % 1 ? 2 : 0)}` : `Buy Now — $${price} + shipping`;
+}
+
 function updateBuyTotal(price){
   const sel = document.querySelector('input[name="ship-to"]:checked');
   const btn = document.getElementById('buy-now-btn');
@@ -504,6 +556,8 @@ async function showDetail(id){
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Sample listing, not for sale</button>`
           : currentUser && l.sellerId === currentUser.id
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">This is your listing</button>`
+          : l.parcel
+          ? `${liveShipHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price} + shipping</button>`
           : (l.shipCa == null && l.shipUs == null)
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Shipping not set up for this listing</button>`
           : `${shipChoiceHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price} + shipping</button>`}
@@ -513,7 +567,8 @@ async function showDetail(id){
     </div>
   `;
 
-  updateBuyTotal(Number(l.price));
+  currentQuote = null;
+  if (!l.parcel) updateBuyTotal(Number(l.price));
 
   // Real, hosted Proof Run videos (once backend is configured) play for real here.
   if (l.proof && Backend.isConfigured) {
@@ -544,6 +599,15 @@ async function handleBuyNow(listingId){
   const shipSel = document.querySelector('input[name="ship-to"]:checked');
   if (!shipSel) { alert('Choose where the item is shipping to.'); return; }
   const shipTo = shipSel.value;
+  const listing = listings.find(x => String(x.id) === String(listingId));
+  let postal;
+  if (listing && listing.parcel) {
+    if (!currentQuote || currentQuote.listingId !== listingId || currentQuote.country !== shipTo) {
+      alert('Enter your postal or ZIP code and get the shipping price first.');
+      return;
+    }
+    postal = currentQuote.postal;
+  }
 
   try {
     const token = await Backend.getAccessToken();
@@ -553,7 +617,7 @@ async function handleBuyNow(listingId){
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`,
       },
-      body: JSON.stringify({ listingId, shipTo }),
+      body: JSON.stringify({ listingId, shipTo, postal }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Checkout failed.');
@@ -634,16 +698,24 @@ async function handleListingSubmit(event){
   const condition = f.querySelector('#sell-condition').value;
   const racesUsed = parseInt(f.querySelector('#sell-races-used').value, 10) || 0;
   const price = parseFloat(f.querySelector('#sell-price').value) || 0;
-  const readShip = (id) => {
-    const v = f.querySelector(id).value.replace(/[$,\s]/g, '');
-    if (v === '') return null;
-    const n = Number(v);
-    return Number.isFinite(n) && n >= 0 && n <= 500 ? Math.round(n * 100) / 100 : NaN;
+  const shipsTo = [];
+  if (f.querySelector('#sell-ships-ca').checked) shipsTo.push('CA');
+  if (f.querySelector('#sell-ships-us').checked) shipsTo.push('US');
+  if (!shipsTo.length) { alert('Choose at least one country you ship to.'); return; }
+  const num = (id) => Number(String(f.querySelector(id).value).replace(',', '.'));
+  const parcel = { length: num('#sell-parcel-l'), width: num('#sell-parcel-w'), height: num('#sell-parcel-h'), weight: num('#sell-parcel-kg') };
+  if (!(parcel.length > 0 && parcel.width > 0 && parcel.height > 0 && parcel.weight > 0) || parcel.length > 250 || parcel.weight > 30) {
+    alert('Enter the boxed size in cm and the weight in kg (max 250 cm long, 30 kg).'); return;
+  }
+  const v = (id) => f.querySelector(id).value.trim();
+  const shipFrom = {
+    name: v('#sf-name'), street1: v('#sf-street1'), street2: v('#sf-street2') || null,
+    city: v('#sf-city'), state: v('#sf-state').toUpperCase(), zip: v('#sf-zip').toUpperCase(),
+    country: f.querySelector('#sf-country').value, phone: v('#sf-phone'),
   };
-  const shipCa = readShip('#sell-ship-ca');
-  const shipUs = readShip('#sell-ship-us');
-  if (Number.isNaN(shipCa) || Number.isNaN(shipUs)) { alert('Shipping prices must be a number between 0 and 500.'); return; }
-  if (shipCa == null && shipUs == null) { alert('Add a shipping price for Canada, the US, or both, so the buyer pays for shipping.'); return; }
+  if (shipFrom.name.length < 2 || shipFrom.street1.length < 3 || shipFrom.city.length < 2 || shipFrom.state.length < 2 || shipFrom.zip.length < 3 || shipFrom.phone.replace(/\D/g,'').length < 7) {
+    alert('Add your full ship-from address and phone number. It stays private and is only used for shipping rates and your labels.'); return;
+  }
 
   const listing = {
     seller_name: displayName, // the database replaces this with the name saved on the seller's profile
@@ -651,8 +723,9 @@ async function handleListingSubmit(event){
     name: `${brand} ${modelSize}`.trim(),
     meta: `${discipline} · ${condition}`,
     price,
-    ship_ca: shipCa,
-    ship_us: shipUs,
+    parcel,
+    ships_to: shipsTo,
+    ship_from_region: `${shipFrom.city}, ${shipFrom.state}`,
     location: '',
     specs: [
       ['Discipline', discipline],
@@ -666,6 +739,7 @@ async function handleListingSubmit(event){
   if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Publishing…'; }
   try {
     await Backend.saveProfile(currentUser.id, { display_name: displayName });
+    await Backend.saveShipFrom(currentUser.id, shipFrom);
     const created = await Backend.createListing(currentUser.id, listing);
     await Backend.uploadListingPhotos(currentUser.id, created.id, photoFiles);
     if (pendingProofFile) {
@@ -724,7 +798,31 @@ async function editListingPrice(listingId){
 }
 
 /* ---------------- Seller fee rate ---------------- */
+const PARCEL_PRESETS = {
+  'Skis': [190, 30, 15, 7], 'Boots': [45, 38, 30, 6], 'Race Suit': [40, 30, 10, 1],
+  'Poles': [140, 15, 10, 2], 'Protection': [60, 40, 20, 3],
+};
+function applyParcelPreset(force){
+  const cat = document.getElementById('sell-category')?.value;
+  const p = PARCEL_PRESETS[cat]; if (!p) return;
+  ['l','w','h','kg'].forEach((k, i) => {
+    const el = document.getElementById(`sell-parcel-${k}`);
+    if (el && (force || !el.value)) el.value = p[i];
+  });
+}
+async function prefillShipFrom(){
+  if (!currentUser) return;
+  const a = await Backend.getShipFrom(currentUser.id);
+  if (!a) return;
+  const set = (id, val) => { const el = document.getElementById(id); if (el && !el.value && val) el.value = val; };
+  set('sf-name', a.name); set('sf-street1', a.street1); set('sf-street2', a.street2);
+  set('sf-city', a.city); set('sf-state', a.state); set('sf-zip', a.zip); set('sf-phone', a.phone);
+  const c = document.getElementById('sf-country'); if (c && a.country) c.value = a.country;
+}
+
 async function updateSellFeeRate(){
+  applyParcelPreset(false);
+  prefillShipFrom();
   const box = document.getElementById('sell-fee-rate');
   if (!box) return;
   const nameInput = document.getElementById('sell-display-name');
@@ -849,14 +947,15 @@ function renderSale(o){
   let actions = '';
   if (o.status === 'paid') {
     actions = `<div class="order-actions">
-      <input id="carrier-${o.id}" placeholder="Carrier (e.g. UPS)">
-      <input id="tracking-${o.id}" placeholder="Tracking number">
+      ${o.label_url ? `<a class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" href="${encodeURI(o.label_url)}" target="_blank" rel="noopener">Print shipping label</a>` : ''}
+      <input id="carrier-${o.id}" placeholder="Carrier (e.g. UPS)" value="${esc(o.tracking_carrier || '')}">
+      <input id="tracking-${o.id}" placeholder="Tracking number" value="${esc(o.tracking_number || '')}">
       <button class="btn btn-primary" onclick="markShipped('${o.id}')">Mark shipped</button>
     </div>`;
   }
   const payout = o.status === 'released' && o.transfer_amount
     ? `<div><b>Paid to you:</b> ${money(o.transfer_amount / 100, o.transfer_currency || 'usd')} on ${fmtDate(o.released_at)}</div>`
-    : `<div>You'll receive the sale price minus LockerRoom's ${Math.round(Number(o.fee_rate) * 100)}% fee${Number(o.shipping_amount) > 0 ? ', plus the full shipping amount' : ''}.</div>`;
+    : `<div>You'll receive the sale price minus LockerRoom's ${Math.round(Number(o.fee_rate) * 100)}% fee${Number(o.shipping_amount) > 0 && !o.label_url ? ', plus the full shipping amount' : ''}.</div>`;
   const hold = o.status === 'shipped' && o.release_at
     ? `<div>Payment releases when the buyer confirms delivery, or automatically on ${fmtDate(o.release_at)}.</div>` : '';
   return `<div class="order-row"><div>

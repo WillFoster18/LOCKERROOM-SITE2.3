@@ -87,3 +87,14 @@ footer .bottom a{color:inherit;}
 .ship-choice label.disabled{opacity:.45; cursor:not-allowed;}
 .ship-choice input{accent-color:var(--blue, #1E4FD6);}
 @media (max-width:600px){ .ship-grid{grid-template-columns:1fr;} }
+.ship-to-checks{display:flex; gap:18px; margin-top:4px;}
+.ship-to-checks label{display:flex; align-items:center; gap:6px; font-size:14px; text-transform:none; letter-spacing:0; font-family:inherit; color:inherit; margin:0;}
+.parcel-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:10px;}
+.addr-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+.addr-grid .full{grid-column:1/-1;}
+.quote-row{display:flex; gap:8px; margin-bottom:8px;}
+.quote-row input{flex:1; min-width:0; padding:10px 12px; border:1px solid var(--snow-2); border-radius:10px; font-size:14px;}
+.quote-result{font-size:14px; color:#3b4350; min-height:20px; margin-bottom:12px;}
+@media (max-width:600px){ .parcel-grid{grid-template-columns:1fr 1fr;} .addr-grid{grid-template-columns:1fr;} }
+.ship-fields .ship-to-checks label{display:inline-flex !important; flex-direction:row; align-items:center; gap:8px; font-family:var(--body, Inter, sans-serif) !important; font-size:14px !important; text-transform:none !important; letter-spacing:0 !important; color:var(--ink, #0A0B0D) !important; margin:0 !important;}
+.ship-fields .ship-to-checks input[type=checkbox]{width:auto !important; margin:0; accent-color:#1E4FD6;}
