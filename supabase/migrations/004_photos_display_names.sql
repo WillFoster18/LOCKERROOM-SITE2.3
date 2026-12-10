@@ -1,4 +1,4 @@
--- Listing photos + seller display names. NOT YET APPLIED (needs owner approval).
+-- Listing photos + seller display names. Applied 2026-12-09.
 
 -- Listing photos
 alter table listings add column if not exists photos text[] not null default '{}';
