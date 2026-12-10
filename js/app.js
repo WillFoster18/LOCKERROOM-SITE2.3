@@ -76,6 +76,8 @@ async function loadListings(){
         name: row.name,
         meta: row.meta || '',
         price: row.price,
+        shipCa: row.ship_ca == null ? null : Number(row.ship_ca),
+        shipUs: row.ship_us == null ? null : Number(row.ship_us),
         seller: row.seller_name || 'LockerRoom Seller',
         team: row.seller_team_name || null,
         sellerId: row.seller_id,
@@ -280,6 +282,31 @@ function grad(i){ return gradients[i % gradients.length]; }
 
 function isSample(l){ return String(l.id).startsWith('demo-'); }
 
+function fmtShip(v){ return v === 0 ? 'free' : `$${Number(v).toFixed(v % 1 ? 2 : 0)}`; }
+function shipSummary(l){
+  const parts = [];
+  if (l.shipCa != null) parts.push(`${fmtShip(l.shipCa)} to Canada`);
+  if (l.shipUs != null) parts.push(`${fmtShip(l.shipUs)} to the US`);
+  return parts.length ? `+ shipping: ${parts.join(' · ')}` : '';
+}
+function shipChoiceHtml(l){
+  const opts = [['CA','Canada',l.shipCa],['US','United States',l.shipUs]];
+  const available = opts.filter(o => o[2] != null);
+  const preferred = available.length === 1 ? available[0][0] : null;
+  return `<div style="width:100%;"><b style="font-size:14px;">Ship to</b>
+    <div class="ship-choice">${opts.map(([code,label,v]) => v == null
+      ? `<label class="disabled"><input type="radio" name="ship-to" disabled> ${label} <span style="color:#5b6472;">(not offered)</span></label>`
+      : `<label><input type="radio" name="ship-to" value="${code}" data-ship="${v}" ${preferred === code ? 'checked' : ''} onchange="updateBuyTotal(${Number(l.price)})"> ${label} · ${fmtShip(v)} shipping</label>`).join('')}
+    </div></div>`;
+}
+function updateBuyTotal(price){
+  const sel = document.querySelector('input[name="ship-to"]:checked');
+  const btn = document.getElementById('buy-now-btn');
+  if (!btn) return;
+  const ship = sel ? Number(sel.dataset.ship) : null;
+  btn.textContent = ship == null ? `Buy Now — $${price} + shipping` : `Buy Now — $${(price + ship).toFixed((price + ship) % 1 ? 2 : 0)}`;
+}
+
 function renderCard(l, i){
   const cover = l.photos && l.photos[0];
   return `<div class="card" onclick="showDetail('${l.id}')">
@@ -294,6 +321,7 @@ function renderCard(l, i){
         <span class="price">$${l.price}</span>
         ${fitChipHtml(l)}
       </div>
+      ${shipSummary(l) ? `<div class="card-ship">${shipSummary(l)}</div>` : ''}
       ${l.proof ? `<div class="proof-tag">Proof Run available</div>` : ``}
     </div>
   </div>`;
@@ -476,12 +504,16 @@ async function showDetail(id){
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Sample listing, not for sale</button>`
           : currentUser && l.sellerId === currentUser.id
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">This is your listing</button>`
-          : `<button class="btn btn-primary" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price}</button>`}
+          : (l.shipCa == null && l.shipUs == null)
+          ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Shipping not set up for this listing</button>`
+          : `${shipChoiceHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price} + shipping</button>`}
         ${!isSample(l) && !(currentUser && l.sellerId === currentUser.id) ? `<p class="legal-agree" style="margin-top:10px; width:100%;">Used gear, sold by an independent seller. By buying, you agree to the <a href="#" data-view="terms" onclick="event.preventDefault(); switchView('terms')">Terms</a> and <a href="#" onclick="event.preventDefault(); switchView('refunds')">Buyer Protection Policy</a>.</p>` : ''}
         <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="alert('Messaging sellers is coming soon.')">Message Seller</button>
       </div>
     </div>
   `;
+
+  updateBuyTotal(Number(l.price));
 
   // Real, hosted Proof Run videos (once backend is configured) play for real here.
   if (l.proof && Backend.isConfigured) {
@@ -509,6 +541,10 @@ async function handleBuyNow(listingId){
     return;
   }
 
+  const shipSel = document.querySelector('input[name="ship-to"]:checked');
+  if (!shipSel) { alert('Choose where the item is shipping to.'); return; }
+  const shipTo = shipSel.value;
+
   try {
     const token = await Backend.getAccessToken();
     const res = await fetch('/api/create-checkout-session', {
@@ -517,7 +553,7 @@ async function handleBuyNow(listingId){
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`,
       },
-      body: JSON.stringify({ listingId }),
+      body: JSON.stringify({ listingId, shipTo }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Checkout failed.');
@@ -598,6 +634,16 @@ async function handleListingSubmit(event){
   const condition = f.querySelector('#sell-condition').value;
   const racesUsed = parseInt(f.querySelector('#sell-races-used').value, 10) || 0;
   const price = parseFloat(f.querySelector('#sell-price').value) || 0;
+  const readShip = (id) => {
+    const v = f.querySelector(id).value.replace(/[$,\s]/g, '');
+    if (v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 && n <= 500 ? Math.round(n * 100) / 100 : NaN;
+  };
+  const shipCa = readShip('#sell-ship-ca');
+  const shipUs = readShip('#sell-ship-us');
+  if (Number.isNaN(shipCa) || Number.isNaN(shipUs)) { alert('Shipping prices must be a number between 0 and 500.'); return; }
+  if (shipCa == null && shipUs == null) { alert('Add a shipping price for Canada, the US, or both, so the buyer pays for shipping.'); return; }
 
   const listing = {
     seller_name: displayName, // the database replaces this with the name saved on the seller's profile
@@ -605,6 +651,8 @@ async function handleListingSubmit(event){
     name: `${brand} ${modelSize}`.trim(),
     meta: `${discipline} · ${condition}`,
     price,
+    ship_ca: shipCa,
+    ship_us: shipUs,
     location: '',
     specs: [
       ['Discipline', discipline],
@@ -729,6 +777,10 @@ async function openPayoutDashboard(){
 
 function esc(v){ return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function fmtDate(iso){ return iso ? new Date(iso).toLocaleDateString(undefined, { month:'short', day:'numeric', year:'numeric' }) : ''; }
+function withShip(o){
+  const ship = Number(o.shipping_amount || 0);
+  return ship > 0 ? `${money(o.amount, o.currency)} + ${money(ship, o.currency)} shipping` : money(o.amount, o.currency);
+}
 function money(amount, currency='usd'){ return `${Number(amount).toLocaleString(undefined,{style:'currency',currency:currency.toUpperCase()})}`; }
 
 const STATUS_LABELS = {
@@ -786,7 +838,7 @@ function renderPurchase(o){
       ${statusChip(o.status)}
       <h4>${esc(o.listing_name)}</h4>
       <div class="order-meta">
-        <div>${money(o.amount, o.currency)} · Ordered ${fmtDate(o.created_at)}</div>
+        <div>${withShip(o)} · Ordered ${fmtDate(o.created_at)}</div>
         ${tracking(o)}${hold}
         ${o.problem_note ? `<div><b>Problem:</b> ${esc(o.problem_note)}</div>` : ''}
       </div>
@@ -804,14 +856,14 @@ function renderSale(o){
   }
   const payout = o.status === 'released' && o.transfer_amount
     ? `<div><b>Paid to you:</b> ${money(o.transfer_amount / 100, o.transfer_currency || 'usd')} on ${fmtDate(o.released_at)}</div>`
-    : `<div>You'll receive the sale price minus LockerRoom's ${Math.round(Number(o.fee_rate) * 100)}% fee.</div>`;
+    : `<div>You'll receive the sale price minus LockerRoom's ${Math.round(Number(o.fee_rate) * 100)}% fee${Number(o.shipping_amount) > 0 ? ', plus the full shipping amount' : ''}.</div>`;
   const hold = o.status === 'shipped' && o.release_at
     ? `<div>Payment releases when the buyer confirms delivery, or automatically on ${fmtDate(o.release_at)}.</div>` : '';
   return `<div class="order-row"><div>
       ${statusChip(o.status)}
       <h4>${esc(o.listing_name)}</h4>
       <div class="order-meta">
-        <div>${money(o.amount, o.currency)} · Sold ${fmtDate(o.created_at)}</div>
+        <div>${withShip(o)} · Sold ${fmtDate(o.created_at)}</div>
         ${o.status === 'paid' || o.status === 'shipped' ? shipTo(o) : ''}
         ${tracking(o)}${payout}${hold}
         ${o.problem_note ? `<div><b>Problem:</b> ${esc(o.problem_note)}. LockerRoom will be in touch.</div>` : ''}

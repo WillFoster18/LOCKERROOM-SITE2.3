@@ -1,5 +1,5 @@
 /*
-  POST /api/create-checkout-session   body: { listingId }
+  POST /api/create-checkout-session   body: { listingId, shipTo: 'CA' | 'US' }
 
   Runs on the server (Vercel). The Stripe secret key only lives here, as an
   environment variable.
@@ -30,8 +30,10 @@ module.exports = async (req, res) => {
     const buyer = await requireUser(req);
     if (!buyer) return res.status(401).json({ error: 'Sign in required.' });
 
-    const { listingId } = req.body || {};
+    const { listingId, shipTo } = req.body || {};
     if (!listingId) return res.status(400).json({ error: 'Missing listingId.' });
+    const country = String(shipTo || '').toUpperCase();
+    if (!['CA', 'US'].includes(country)) return res.status(400).json({ error: 'Choose where the item is shipping to.' });
 
     const { data: listing, error: listingError } = await supabaseAdmin
       .from('listings').select('*').eq('id', listingId).single();
@@ -41,6 +43,14 @@ module.exports = async (req, res) => {
 
     const price = Number(listing.price);
     if (!(price >= 1)) return res.status(400).json({ error: 'This listing has an invalid price.' });
+
+    // Shipping is set by the seller per destination country and paid by the buyer.
+    const shipRaw = country === 'CA' ? listing.ship_ca : listing.ship_us;
+    if (shipRaw == null) {
+      return res.status(400).json({ error: `This seller doesn't ship to ${country === 'CA' ? 'Canada' : 'the United States'}.` });
+    }
+    const shipping = Math.round(Number(shipRaw) * 100) / 100;
+    if (!(shipping >= 0)) return res.status(400).json({ error: 'This listing has an invalid shipping price.' });
 
     const sellerAccount = await getSellerAccount(listing.seller_id);
     const sellerReady = sellerAccount && (await refreshSellerReadiness(sellerAccount)).ready;
@@ -67,6 +77,8 @@ module.exports = async (req, res) => {
         seller_id: listing.seller_id,
         buyer_email: buyer.email,
         amount: price,
+        shipping_amount: shipping,
+        ship_country: country,
         currency: 'usd',
         fee_rate: feeRate,
         status: 'pending',
@@ -87,7 +99,14 @@ module.exports = async (req, res) => {
         quantity: 1,
       }],
       customer_email: buyer.email,
-      shipping_address_collection: { allowed_countries: ['US', 'CA'] },
+      shipping_address_collection: { allowed_countries: [country] },
+      shipping_options: [{
+        shipping_rate_data: {
+          type: 'fixed_amount',
+          display_name: shipping > 0 ? `Shipping to ${country === 'CA' ? 'Canada' : 'the US'} (set by seller)` : 'Free shipping',
+          fixed_amount: { amount: Math.round(shipping * 100), currency: 'usd' },
+        },
+      }],
       payment_intent_data: {
         metadata: { orderId: order.id, listingId: listing.id },
       },

@@ -61,13 +61,13 @@ async function orderPaid(order) {
   const sellerEmail = await emailFor(order.seller_id);
   await Promise.all([
     send(sellerEmail, `You sold ${order.listing_name} — time to ship`,
-      `<p><b>Your ${esc(order.listing_name)} sold for ${usd(order.amount)}.</b></p>
+      `<p><b>Your ${esc(order.listing_name)} sold for ${usd(order.amount)}${Number(order.shipping_amount) > 0 ? `, plus ${usd(order.shipping_amount)} the buyer paid for shipping` : ''}.</b></p>
        <p>Pack it carefully and ship it within 3 days. Then mark it shipped with the tracking number in My Orders.</p>
        ${shippingBlock(order.shipping)}
-       <p>LockerRoom holds the payment until the buyer confirms it arrived as described, or automatically 10 days after you mark it shipped. You'll receive the sale price minus LockerRoom's ${Math.round(Number(order.fee_rate) * 100)}% fee.</p>
+       <p>LockerRoom holds the payment until the buyer confirms it arrived as described, or automatically 10 days after you mark it shipped. You'll receive the sale price minus LockerRoom's ${Math.round(Number(order.fee_rate) * 100)}% fee, plus the full shipping amount.</p>
        ${button('Mark it shipped')}`),
     send(order.buyer_email, `Order confirmed: ${order.listing_name}`,
-      `<p><b>Thanks for your order.</b> You paid ${usd(order.amount)} for ${esc(order.listing_name)}.</p>
+      `<p><b>Thanks for your order.</b> You paid ${usd(Number(order.amount) + Number(order.shipping_amount || 0))} for ${esc(order.listing_name)}${Number(order.shipping_amount) > 0 ? ` (${usd(order.amount)} + ${usd(order.shipping_amount)} shipping)` : ''}.</p>
        <p>The seller has been asked to ship within 3 days. We'll email you the tracking number as soon as it ships.</p>
        <p>Your payment is held by LockerRoom until you confirm the gear arrived as described. If something's wrong, use "Report a problem" in My Orders before confirming.</p>
        ${button('View your order')}`),

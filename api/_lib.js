@@ -112,7 +112,13 @@ async function releaseOrder(orderId, fromStatuses = ['shipped']) {
     const charge = await stripe.charges.retrieve(claimed.stripe_charge_id, { expand: ['balance_transaction'] });
     const bt = charge.balance_transaction;
     const gross = bt.amount;                // settled amount, before Stripe fees, in minor units
-    const transferAmount = Math.floor(gross * (1 - Number(claimed.fee_rate)));
+    // The fee applies to the item price only; the seller keeps all of the shipping
+    // the buyer paid. Work out the seller's share in USD, then apply it to the
+    // settled amount (which may be in CAD).
+    const item = Number(claimed.amount);
+    const ship = Number(claimed.shipping_amount || 0);
+    const sellerShare = (item * (1 - Number(claimed.fee_rate)) + ship) / (item + ship);
+    const transferAmount = Math.floor(gross * sellerShare);
 
     const transfer = await stripe.transfers.create({
       amount: transferAmount,

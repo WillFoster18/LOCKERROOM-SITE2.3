@@ -367,12 +367,13 @@
       <li>Only list items you own or are authorized to sell. No counterfeit, stolen, recalled, or unsafe items.</li>
       <li>Describe every item accurately and completely, including condition, wear, damage, repairs, boot punches, and specs. Photos and Proof Run videos must show the exact item for sale.</li>
       <li>Ship within 3 days of a sale, with tracking, to the address provided, and add the tracking number in My Orders.</li>
+      <li>Set the shipping price buyers pay for each country you ship to. That amount is all you receive for shipping: if the real cost is higher, you pay the difference.</li>
       <li>Comply with all laws that apply to your sale, including any taxes you owe on it.</li>
       <li>Complete payout setup with LockerRoom's payment processor, Stripe, and agree to the <a href="https://stripe.com/connect-account/legal" target="_blank" rel="noopener">Stripe Connected Account Agreement</a>.</li>
     </ul>
 
     <h2>4. Fees and payouts</h2>
-    <p>Listing is free. When an item sells, LockerRoom keeps a fee of 9% of the sale price (5% for verified teams and academies), and the seller receives the rest. LockerRoom holds the buyer's payment until the buyer confirms delivery or 10 days pass after the seller marks the order shipped, whichever comes first, unless a problem is reported. Payouts may be converted to the seller's local currency by Stripe. LockerRoom may change fees with notice.</p>
+    <p>Listing is free. When an item sells, LockerRoom keeps a fee of 9% of the item price (5% for verified teams and academies), and the seller receives the rest. Buyers also pay the shipping price set by the seller, which goes to the seller in full and is not subject to LockerRoom's fee. LockerRoom holds the buyer's payment until the buyer confirms delivery or 10 days pass after the seller marks the order shipped, whichever comes first, unless a problem is reported. Payouts may be converted to the seller's local currency by Stripe. LockerRoom may change fees with notice.</p>
     <p><b>Payout holds, offsets, and recovery.</b> LockerRoom may delay or withhold a payout while a problem report, chargeback, or suspected violation is reviewed. If LockerRoom refunds a buyer, loses a chargeback, or incurs any cost because of a seller's item, listing, or conduct, LockerRoom may recover that amount from the seller, including by deducting it from the seller's pending or future payouts or reversing a transfer.</p>
 
     <h2>5. Buying</h2>
@@ -598,6 +599,14 @@
         <div>
           <label>Asking Price (USD)</label>
           <input type="text" id="sell-price" placeholder="e.g. 480">
+        </div>
+        <div class="full ship-fields">
+          <label>Shipping price the buyer pays (USD)</label>
+          <div class="ship-grid">
+            <div><span class="ship-sub">To Canada</span><input type="text" inputmode="decimal" id="sell-ship-ca" placeholder="e.g. 35"></div>
+            <div><span class="ship-sub">To the US</span><input type="text" inputmode="decimal" id="sell-ship-us" placeholder="e.g. 55"></div>
+          </div>
+          <p class="ship-hint">Look up the price at Canada Post, UPS or your carrier for your boxed item, and add a little for packing. You keep 100% of shipping. LockerRoom's fee only applies to the item price. Leave a country blank if you won't ship there, or enter 0 for free shipping.</p>
         </div>
         <div class="full">
           <label>Fit Notes for the AI Engine</label>

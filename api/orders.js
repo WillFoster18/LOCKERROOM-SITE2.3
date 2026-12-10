@@ -11,7 +11,7 @@ const {
 } = require('./_lib');
 const emails = require('./_email');
 
-const PUBLIC_FIELDS = 'id, listing_id, listing_name, amount, currency, fee_rate, status, shipping, tracking_carrier, tracking_number, problem_note, shipped_at, release_at, released_at, transfer_amount, transfer_currency, created_at, buyer_id, seller_id, buyer_email';
+const PUBLIC_FIELDS = 'id, listing_id, listing_name, amount, shipping_amount, ship_country, currency, fee_rate, status, shipping, tracking_carrier, tracking_number, problem_note, shipped_at, release_at, released_at, transfer_amount, transfer_currency, created_at, buyer_id, seller_id, buyer_email';
 
 module.exports = async (req, res) => {
   try {
