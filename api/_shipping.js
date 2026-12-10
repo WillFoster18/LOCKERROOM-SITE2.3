@@ -160,7 +160,8 @@ async function quoteForListing(listing, country, postal) {
   });
   const rate = await pickRate(shipment.rates);
   if (!rate) {
-    console.error('No Shippo rates', JSON.stringify(shipment.messages || []).slice(0, 500));
+    const msgs = (shipment.messages || []).filter(m => !/doesn't support one or more shipment options|restricted from using this carrier/i.test(m.text || ''));
+    console.error('No Shippo rates', JSON.stringify(msgs).slice(0, 3000));
     throw Object.assign(new Error("We couldn't get a shipping price to that address. Check the postal code and try again."), { userFacing: true });
   }
   const usd = Math.ceil((await toUsd(rate.amount, rate.currency)) * PACKING_BUFFER);
