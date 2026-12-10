@@ -66,8 +66,29 @@ function fromAddress(a, email) {
 
 // Rates need only enough of the destination to price it. Shippo/carriers
 // accept a postal code + country; city/state help, but aren't required here.
-function quoteToAddress(country, postal) {
-  return { name: 'Buyer', zip: postal, country, street1: '', city: '', state: '' };
+async function quoteToAddress(country, postal) {
+  const place = await lookupPlace(country, postal);
+  return {
+    name: 'Buyer', zip: postal, country,
+    street1: '1 Main St', // placeholder: only the postal code, city and province/state affect the price
+    city: place?.city || '', state: place?.state || '',
+  };
+}
+
+// City + province/state for a postal/ZIP code. UPS needs them for cross-border quotes.
+async function lookupPlace(country, postal) {
+  const key = country === 'CA' ? postal.slice(0, 3) : postal.slice(0, 5);
+  try {
+    const r = await fetch(`https://api.zippopotam.us/${country.toLowerCase()}/${encodeURIComponent(key)}`);
+    if (!r.ok) return null;
+    const j = await r.json();
+    const p = j?.places?.[0];
+    if (!p) return null;
+    return { city: p['place name'], state: p['state abbreviation'] };
+  } catch (e) {
+    console.error('Postal lookup failed', e.message);
+    return null;
+  }
 }
 
 function normalizePostal(country, postal) {
@@ -153,7 +174,7 @@ async function quoteForListing(listing, country, postal) {
   const crossBorder = seller.country !== country;
   const shipment = await shippo('/shipments/', {
     address_from: fromAddress(seller),
-    address_to: quoteToAddress(country, zip),
+    address_to: await quoteToAddress(country, zip),
     parcels: [cleanParcel(listing.parcel)],
     customs_declaration: crossBorder ? customsFor(listing, seller, listing.price) : undefined,
     async: false,
