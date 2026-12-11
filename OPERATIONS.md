@@ -18,6 +18,20 @@ You get an email ("Problem reported"). The seller's payout is frozen (order stat
   `update orders set status = 'shipped', release_at = now() where id = '<order id>';`
   The next daily payout run (14:17 UTC) pays them.
 
+## Shipments and payouts
+Sellers pick a carrier and enter tracking. Every day at 14:17 UTC the payout job:
+1. Checks tracking with the carrier (through Shippo). When it shows **Delivered**, the payout is
+   scheduled 3 days later (7 days for a seller's first two sales). Buyers get a "Delivered" email.
+2. Emails you ("Check shipment") about orders that need a look: returned or failed deliveries,
+   tracking the carrier still doesn't recognize after 4 days, "Other carrier" orders the buyer hasn't
+   confirmed after 14 days, or anything in transit 21+ days. Those payouts stay on hold.
+3. Pays out orders whose payout date has passed.
+
+Handle a "Check shipment" email by asking the seller for proof of shipping, then either refund the
+buyer in Stripe or release by hand with the SQL above.
+
+**Real tracking needs the live Shippo key.** With a `shippo_test_` key, only Shippo's test carrier works.
+
 ## Environment variables (Vercel → Settings → Environment Variables)
 | Name | What |
 |---|---|

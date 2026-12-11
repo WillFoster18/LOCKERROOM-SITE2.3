@@ -36,6 +36,11 @@ const BOOST_OPTIONS = { 7: 5.00, 14: 9.00 }; // days -> USD
 // After the seller marks an order shipped, the buyer has this long to confirm
 // receipt or report a problem. If they do neither, the seller is paid automatically.
 // (Allows ~7 days for shipping plus a 3-day inspection window.)
+// Seller is paid this many days after the carrier shows DELIVERED (if the buyer
+// hasn't confirmed or reported a problem first). Longer for brand-new sellers.
+const RELEASE_DAYS_AFTER_DELIVERY = 3;
+const RELEASE_DAYS_AFTER_DELIVERY_NEW_SELLER = 7;
+const NEW_SELLER_SALES = 2;
 const AUTO_RELEASE_DAYS_AFTER_SHIPPING = 10;
 
 const SELLER_COUNTRIES = ['US', 'CA'];
@@ -174,6 +179,7 @@ async function releaseOrder(orderId, fromStatuses = ['shipped']) {
 
 module.exports = {
   stripe, supabaseAdmin,
+  RELEASE_DAYS_AFTER_DELIVERY, RELEASE_DAYS_AFTER_DELIVERY_NEW_SELLER, NEW_SELLER_SALES,
   FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM, BUYER_FEE, buyerFeeFor, BOOST_OPTIONS, AUTO_RELEASE_DAYS_AFTER_SHIPPING, SELLER_COUNTRIES,
   requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, releaseOrder, isVerifiedTeamSeller,
 };

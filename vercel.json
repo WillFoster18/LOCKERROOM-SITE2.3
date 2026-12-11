@@ -2,9 +2,15 @@
   "crons": [
     { "path": "/api/release-due", "schedule": "17 14 * * *" }
   ],
+  "rewrites": [
+    { "source": "/l/:id", "destination": "/api/listing-page?id=:id" },
+    { "source": "/sitemap.xml", "destination": "/api/sitemap" }
+  ],
   "functions": {
     "api/webhook.js": { "maxDuration": 30 },
     "api/create-checkout-session.js": { "maxDuration": 30 },
-    "api/shipping-quote.js": { "maxDuration": 30 }
+    "api/shipping-quote.js": { "maxDuration": 30 },
+    "api/release-due.js": { "maxDuration": 60 },
+    "api/listing-page.js": { "includeFiles": "index.html" }
   }
 }

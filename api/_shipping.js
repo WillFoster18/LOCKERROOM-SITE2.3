@@ -246,4 +246,32 @@ async function buyLabel(order, listing, buyerEmail) {
   };
 }
 
-module.exports = { enabled, quoteForListing, buyLabel, normalizePostal, PARCEL_PRESETS };
+// Carriers sellers can pick. Tokens are Shippo's. "other" can't be verified,
+// so those orders need the buyer to confirm (or LockerRoom to check by hand).
+const CARRIERS = {
+  canada_post: 'Canada Post', ups: 'UPS', fedex: 'FedEx', purolator: 'Purolator',
+  usps: 'USPS', dhl_express: 'DHL Express', other: 'Other carrier',
+};
+function isTestKey() { return String(process.env.SHIPPO_API_KEY || '').startsWith('shippo_test_'); }
+function carrierAllowed(c) { return Object.prototype.hasOwnProperty.call(CARRIERS, c) || (c === 'shippo' && isTestKey()); }
+
+/** Ask the carrier (via Shippo) where a parcel is. Returns { status, detail, date } or null. */
+async function trackShipment(carrier, trackingNumber) {
+  if (!enabled() || !carrier || carrier === 'other' || !trackingNumber) return null;
+  const res = await fetch(`${SHIPPO}/tracks/${encodeURIComponent(carrier)}/${encodeURIComponent(trackingNumber)}`, {
+    headers: { Authorization: `ShippoToken ${process.env.SHIPPO_API_KEY}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    console.warn('Tracking lookup failed', carrier, res.status, JSON.stringify(data).slice(0, 300));
+    return { status: 'UNKNOWN', detail: 'Tracking number not recognized yet', date: null };
+  }
+  const t = data.tracking_status || {};
+  return {
+    status: String(t.status || 'UNKNOWN').toUpperCase(),
+    detail: String(t.status_details || '').slice(0, 300),
+    date: t.status_date || null,
+  };
+}
+
+module.exports = { enabled, quoteForListing, buyLabel, normalizePostal, PARCEL_PRESETS, CARRIERS, carrierAllowed, trackShipment };

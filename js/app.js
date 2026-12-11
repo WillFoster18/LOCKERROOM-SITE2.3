@@ -62,7 +62,31 @@ async function init(){
   updateProfileBadge();
   rerenderAll();
   if (pendingPayoutsRefresh && currentUser) { startPayoutOnboarding(); return; }
-  if (pendingViewAfterInit && currentUser) switchView(pendingViewAfterInit);
+  if (pendingViewAfterInit && currentUser) { switchView(pendingViewAfterInit); return; }
+  openListingFromUrl();
+}
+
+/* ---------------- Listing URLs (/l/<id>) ---------------- */
+function listingIdFromPath(){
+  const m = window.location.pathname.match(/^\/l\/([0-9a-fA-F-]{8,})\/?$/);
+  return m ? m[1] : null;
+}
+function openListingFromUrl(){
+  const id = listingIdFromPath();
+  if (!id) return;
+  if (listings.some(x => String(x.id) === id)) { showDetail(id, { fromUrl: true }); return; }
+  history.replaceState({}, '', '/');
+  switchView('browse');
+  notify("That item has sold or was taken down. Here's what's available now.", 'info', 'No longer available');
+}
+window.addEventListener('popstate', () => {
+  const id = listingIdFromPath();
+  if (id && listings.some(x => String(x.id) === id)) showDetail(id, { fromUrl: true });
+  else switchView(document.getElementById('view-detail').classList.contains('active') ? 'browse' : 'home', { fromUrl: true });
+});
+function setListingMeta(l){
+  if (!l) { document.title = 'LockerRoom — Race Gear, Verified by Racers'; return; }
+  document.title = `${l.name} — ${fmtMoney(totalWithFee(l.price))} | LockerRoom`;
 }
 
 async function loadListings(){
@@ -600,8 +624,11 @@ function renderHomeProof(){
 
 function scoreBarClass(v){ return v < 75 ? 'yellow' : ''; }
 
-async function showDetail(id){
+async function showDetail(id, opts = {}){
   const l = listings.find(x=>String(x.id)===String(id));
+  if (!l) return;
+  if (!opts.fromUrl && window.location.pathname !== `/l/${l.id}` && !isSample(l)) history.pushState({ listing: l.id }, '', `/l/${l.id}`);
+  setListingMeta(l);
   const i = listings.indexOf(l);
   const fit = fitFor(l);
 
@@ -655,6 +682,8 @@ async function showDetail(id){
       <ul class="spec-list">
         ${l.specs.map(s=>`<li><span>${esc(s[0])}</span><span>${esc(s[1])}</span></li>`).join('')}
       </ul>
+      <button class="share-link" onclick="shareListing('${l.id}')"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 001 1h14a1 1 0 001-1v-7"/><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/></svg> Share</button>
+      ${l.raw && l.raw.notes ? `<div class="seller-notes"><b>Seller notes</b><p>${esc(l.raw.notes)}</p></div>` : ''}
       ${fitCardBlock}
       <div class="detail-actions">
         ${isSample(l)
@@ -809,6 +838,25 @@ async function handleListingSubmit(event){
   const price = parseFloat(f.querySelector('#sell-price').value) || 0;
   const suitSize = category === 'Race Suit' ? f.querySelector('#sell-suit-size').value : '';
   if (category === 'Race Suit' && !suitSize) { notify('Pick the suit size so buyers get an accurate fit score.', 'info', 'Suit size needed'); return; }
+  const numOrNull = (id) => { const v = String(f.querySelector(id)?.value || '').replace(',', '.').trim(); if (!v) return null; const n = Number(v); return Number.isFinite(n) ? n : NaN; };
+  const spec = {};
+  if (category === 'Skis') {
+    spec.lengthCm = numOrNull('#spec-ski-length'); spec.radiusM = numOrNull('#spec-ski-radius');
+    if (!(spec.lengthCm >= 80 && spec.lengthCm <= 230)) { notify('Add the ski length in cm (for example 165).', 'info', 'Ski length needed'); return; }
+    if (spec.radiusM != null && !(spec.radiusM >= 5 && spec.radiusM <= 60)) { notify('Turn radius should be in metres, for example 12.7. Or leave it blank.', 'info', 'Check the radius'); return; }
+  }
+  if (category === 'Boots') {
+    spec.bootLength = numOrNull('#spec-boot-size'); spec.flex = numOrNull('#spec-boot-flex'); spec.lastMm = numOrNull('#spec-boot-last');
+    if (!(spec.bootLength >= 15 && spec.bootLength <= 33)) { notify('Add the mondo boot size, for example 26.5.', 'info', 'Boot size needed'); return; }
+    if (!(spec.flex >= 40 && spec.flex <= 200)) { notify('Add the boot flex, for example 130.', 'info', 'Flex needed'); return; }
+    if (spec.lastMm != null && !(spec.lastMm >= 85 && spec.lastMm <= 110)) { notify('Last width is in mm, usually 92–100. Or leave it blank.', 'info', 'Check the last width'); return; }
+  }
+  if (category === 'Poles') {
+    spec.poleLengthCm = numOrNull('#spec-pole-length');
+    if (spec.poleLengthCm != null && !(spec.poleLengthCm >= 60 && spec.poleLengthCm <= 160)) { notify('Pole length should be in cm, for example 120. Or leave it blank.', 'info', 'Check the pole length'); return; }
+  }
+  Object.keys(spec).forEach(k => { if (spec[k] == null) delete spec[k]; });
+  const notes = String(f.querySelector('#sell-fit-notes')?.value || '').trim().slice(0, 600);
   if (!brand.trim() || !modelSize.trim()) { notify('Add the brand and the model or size so buyers know exactly what it is.', 'info', 'Brand and model needed'); return; }
   if (!(price >= 1)) { notify('Add an asking price of at least $1.', 'info', 'Price needed'); return; }
   const shipsTo = [];
@@ -833,7 +881,7 @@ async function handleListingSubmit(event){
   const listing = {
     seller_name: displayName, // the database replaces this with the name saved on the seller's profile
     category,
-    name: `${brand} ${modelSize}`.trim(),
+    name: `${brand} ${modelSize}${spec.lengthCm ? ` ${spec.lengthCm}cm` : ''}${spec.bootLength ? ` ${spec.bootLength}` : ''}`.replace(/\s+/g, ' ').trim(),
     meta: `${discipline} · ${condition}`,
     price,
     parcel,
@@ -842,11 +890,17 @@ async function handleListingSubmit(event){
     location: '',
     specs: [
       ['Discipline', discipline],
+      ...(spec.lengthCm ? [['Length', `${spec.lengthCm} cm`]] : []),
+      ...(spec.radiusM ? [['Turn radius', `${spec.radiusM} m`]] : []),
+      ...(spec.bootLength ? [['Boot size (mondo)', String(spec.bootLength)]] : []),
+      ...(spec.flex ? [['Flex', String(spec.flex)]] : []),
+      ...(spec.lastMm ? [['Last width', `${spec.lastMm} mm`]] : []),
+      ...(spec.poleLengthCm ? [['Pole length', `${spec.poleLengthCm} cm`]] : []),
       ...(suitSize ? [['Suit size', `${FitConfidence.SUIT_SIZES[suitSize].label} (fits ${FitConfidence.SUIT_SIZES[suitSize].min}–${FitConfidence.SUIT_SIZES[suitSize].max} cm)`]] : []),
       ['Condition', condition],
       ['Races Used', String(racesUsed)],
     ],
-    raw: { category, discipline, racesUsed, ...(suitSize ? { suitSize } : {}) },
+    raw: { category, discipline, racesUsed, ...spec, ...(suitSize ? { suitSize } : {}), ...(notes ? { notes } : {}) },
   };
 
   const submitBtn = document.getElementById('sell-submit');
@@ -897,6 +951,20 @@ async function removeMyListing(listingId){
     switchView('browse');
     notify('Your listing has been taken down.', 'success', 'Listing removed');
   } catch (e) { notifyError(e.message, "Couldn't remove the listing"); }
+}
+
+async function shareListing(id){
+  const l = listings.find(x => String(x.id) === String(id));
+  const url = `${window.location.origin}/l/${id}`;
+  const title = l ? `${l.name} on LockerRoom` : 'LockerRoom';
+  try {
+    if (navigator.share) { await navigator.share({ title, url }); return; }
+    await navigator.clipboard.writeText(url);
+    notify('Paste it into a group chat, Instagram story or text.', 'success', 'Link copied');
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    notify(url, 'info', 'Copy this link');
+  }
 }
 
 async function promoteListing(listingId){
@@ -950,13 +1018,16 @@ const PARCEL_PRESETS = {
   'Skis': [190, 30, 15, 7], 'Boots': [45, 38, 30, 6], 'Race Suit': [40, 30, 10, 1],
   'Poles': [140, 15, 10, 2], 'Protection': [60, 40, 20, 3],
 };
-function toggleSuitSize(){
-  const isSuit = document.getElementById('sell-category')?.value === 'Race Suit';
-  const field = document.getElementById('suit-size-field');
-  if (field) field.style.display = isSuit ? '' : 'none';
+function toggleCategoryFields(){
+  const cat = document.getElementById('sell-category')?.value;
+  let any = false;
+  document.querySelectorAll('.spec-group').forEach(g => { const on = g.dataset.cat === cat; g.style.display = on ? '' : 'none'; any = any || on; });
+  const wrap = document.querySelector('.spec-fields'); if (wrap) wrap.style.display = any ? '' : 'none';
   const model = document.getElementById('sell-model-size');
-  if (model) model.placeholder = isSuit ? 'e.g. World Cup GS suit, 2024' : 'e.g. Redster S9, 165cm';
+  if (model) model.placeholder = ({ 'Race Suit': 'e.g. World Cup GS suit, 2024', Boots: 'e.g. RS 130 ZB', Poles: 'e.g. Speed Carbon GS' })[cat] || 'e.g. Redster S9 FIS';
 }
+const toggleSuitSize = toggleCategoryFields; // older name, still called in a few places
+
 function applyParcelPreset(force){
   const cat = document.getElementById('sell-category')?.value;
   const p = PARCEL_PRESETS[cat]; if (!p) return;
@@ -1087,8 +1158,18 @@ function shipTo(o){
   const a = s.address || {};
   return `<div><b>Ship to:</b> ${esc(s.name)}, ${esc([a.line1, a.line2, a.city, a.state, a.postal_code, a.country].filter(Boolean).join(', '))}</div>`;
 }
+const CARRIERS = { canada_post: 'Canada Post', ups: 'UPS', fedex: 'FedEx', purolator: 'Purolator', usps: 'USPS', dhl_express: 'DHL Express', other: 'Other carrier' };
+const TRACK_LABELS = { PRE_TRANSIT: 'Label created, waiting for pickup', TRANSIT: 'In transit', DELIVERED: 'Delivered', RETURNED: 'Returned to sender', FAILURE: 'Delivery problem', UNKNOWN: 'Waiting for the carrier to scan it' };
+function carrierLabel(c){ return CARRIERS[c] || (c === 'shippo' ? 'Test carrier' : (c || '')); }
 function tracking(o){
-  return o.tracking_number ? `<div><b>Tracking:</b> ${esc(o.tracking_carrier)} ${esc(o.tracking_number)}</div>` : '';
+  if (!o.tracking_number) return '';
+  const st = o.tracking_carrier === 'other' ? 'Not tracked by LockerRoom'
+    : (o.tracking_status ? (TRACK_LABELS[o.tracking_status] || o.tracking_status) : 'Checking with the carrier…');
+  const cls = o.tracking_status === 'DELIVERED' ? 'good' : (['RETURNED','FAILURE'].includes(o.tracking_status) ? 'bad' : '');
+  return `<div><b>Tracking:</b> ${esc(carrierLabel(o.tracking_carrier))} ${esc(o.tracking_number)} <span class="track-pill ${cls}">${esc(st)}</span></div>`;
+}
+function carrierSelectHtml(id){
+  return `<select id="${id}"><option value="">Carrier…</option>${Object.entries(CARRIERS).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select>`;
 }
 
 function renderPurchase(o){
@@ -1100,7 +1181,8 @@ function renderPurchase(o){
     </div>`;
   }
   const hold = o.status === 'shipped' && o.release_at
-    ? `<div>If you don't confirm or report a problem by ${fmtDate(o.release_at)}, the seller is paid automatically.</div>` : '';
+    ? `<div>Delivered. If you don't confirm or report a problem by ${fmtDate(o.release_at)}, the seller is paid automatically.</div>`
+    : o.status === 'shipped' ? `<div>The seller isn't paid until it's delivered and you've had a few days to check it.</div>` : '';
   return `<div class="order-row"><div>
       ${statusChip(o.status)}
       <h4>${esc(o.listing_name)}</h4>
@@ -1118,7 +1200,7 @@ function renderSale(o){
   if (o.status === 'paid') {
     actions = `<div class="order-actions">
       ${o.label_url ? `<a class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" href="${encodeURI(o.label_url)}" target="_blank" rel="noopener">Print shipping label</a>` : ''}
-      <input id="carrier-${o.id}" placeholder="Carrier (e.g. UPS)" value="${esc(o.tracking_carrier || '')}">
+      ${carrierSelectHtml(`carrier-${o.id}`)}
       <input id="tracking-${o.id}" placeholder="Tracking number" value="${esc(o.tracking_number || '')}">
       <button class="btn btn-primary" onclick="markShipped('${o.id}')">Mark shipped</button>
     </div>`;
@@ -1126,8 +1208,10 @@ function renderSale(o){
   const payout = o.status === 'released' && o.transfer_amount
     ? `<div><b>Paid to you:</b> ${money(o.transfer_amount / 100, o.transfer_currency || 'usd')} on ${fmtDate(o.released_at)}</div>`
     : `<div>You'll receive the sale price minus LockerRoom's ${Math.round(Number(o.fee_rate) * 100)}% fee${Number(o.shipping_amount) > 0 && !o.label_url ? ', plus the full shipping amount' : ''}.</div>`;
-  const hold = o.status === 'shipped' && o.release_at
-    ? `<div>Payment releases when the buyer confirms delivery, or automatically on ${fmtDate(o.release_at)}.</div>` : '';
+  const hold = o.status !== 'shipped' ? ''
+    : o.release_at ? `<div>Delivered. You're paid when the buyer confirms, or automatically on ${fmtDate(o.release_at)}.</div>`
+    : o.tracking_carrier === 'other' ? `<div>This carrier can't be tracked automatically, so you're paid once the buyer confirms it arrived.</div>`
+    : `<div>You're paid a few days after the carrier shows it delivered (or sooner if the buyer confirms).</div>`;
   return `<div class="order-row"><div>
       ${statusChip(o.status)}
       <h4>${esc(o.listing_name)}</h4>
@@ -1162,7 +1246,7 @@ async function orderAction(orderId, action, extra = {}){
     await api('/api/orders', { method: 'POST', body: JSON.stringify({ orderId, action, ...extra }) });
     await loadOrdersView();
     const done = {
-      ship: ['Marked as shipped', "The buyer has your tracking number. You'll be paid when they confirm delivery, or automatically 10 days after shipping."],
+      ship: ['Marked as shipped', "The buyer has your tracking number. You'll be paid when they confirm it arrived, or automatically a few days after the carrier shows it delivered."],
       confirm: ['Thanks for confirming!', "The seller is being paid. Enjoy the new gear."],
       problem: ["We're on it", "The seller's payment is on hold, and we'll be in touch by email shortly."],
     }[action];
@@ -1177,8 +1261,9 @@ async function reportProblem(orderId){
 }
 
 function markShipped(orderId){
-  const carrier = document.getElementById(`carrier-${orderId}`).value.trim();
+  const carrier = document.getElementById(`carrier-${orderId}`).value;
   const trackingNumber = document.getElementById(`tracking-${orderId}`).value.trim();
+  if (!carrier) { notify('Choose the carrier you shipped with.', 'info', 'Carrier needed'); return; }
   if (!trackingNumber) { notify('Add the tracking number so the buyer can follow the package.', 'info', 'Tracking number needed'); return; }
   orderAction(orderId, 'ship', { carrier, trackingNumber });
 }
@@ -1198,8 +1283,12 @@ document.addEventListener('click', (e) => {
 });
 
 /* ---------------- View switching ---------------- */
-function switchView(name){
+function switchView(name, opts = {}){
   toggleMobileMenu(false);
+  if (name !== 'detail') {
+    if (!opts.fromUrl && listingIdFromPath()) history.pushState({}, '', '/');
+    setListingMeta(null);
+  }
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-'+name).classList.add('active');
   document.querySelectorAll('.navbtn').forEach(b=>{

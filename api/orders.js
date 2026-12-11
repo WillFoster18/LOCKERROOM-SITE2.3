@@ -7,8 +7,10 @@
 */
 
 const {
-  supabaseAdmin, AUTO_RELEASE_DAYS_AFTER_SHIPPING, requireUser, releaseOrder,
+  supabaseAdmin, requireUser, releaseOrder,
 } = require('./_lib');
+const { carrierAllowed, CARRIERS } = require('./_shipping');
+const { refreshTracking } = require('./_tracking');
 const emails = require('./_email');
 const { stripe } = require('./_lib');
 
@@ -41,7 +43,7 @@ async function reconcilePending(userId) {
   }
 }
 
-const PUBLIC_FIELDS = 'id, listing_id, listing_name, amount, shipping_amount, buyer_fee, buyer_protection, ship_country, currency, fee_rate, status, shipping, tracking_carrier, tracking_number, label_url, problem_note, shipped_at, release_at, released_at, transfer_amount, transfer_currency, created_at, buyer_id, seller_id, buyer_email';
+const PUBLIC_FIELDS = 'id, listing_id, listing_name, amount, shipping_amount, buyer_fee, buyer_protection, ship_country, currency, fee_rate, status, shipping, tracking_carrier, tracking_number, tracking_status, tracking_status_detail, delivered_at, label_url, problem_note, shipped_at, release_at, released_at, transfer_amount, transfer_currency, created_at, buyer_id, seller_id, buyer_email';
 
 module.exports = async (req, res) => {
   try {
@@ -74,18 +76,24 @@ module.exports = async (req, res) => {
     if (action === 'ship') {
       if (order.seller_id !== user.id) return res.status(403).json({ error: 'Only the seller can mark this shipped.' });
       if (order.status !== 'paid') return res.status(400).json({ error: 'This order can’t be marked shipped right now.' });
-      if (!trackingNumber) return res.status(400).json({ error: 'Add a tracking number so the buyer can follow the package.' });
+      const carrierKey = String(carrier || '').trim();
+      if (!carrierAllowed(carrierKey)) return res.status(400).json({ error: 'Choose the carrier you shipped with.' });
+      const number = String(trackingNumber || '').replace(/\s+/g, '').toUpperCase();
+      if (number.length < 6) return res.status(400).json({ error: 'Add the full tracking number so the buyer can follow the package.' });
       const shippedAt = new Date();
-      const releaseAt = new Date(shippedAt.getTime() + AUTO_RELEASE_DAYS_AFTER_SHIPPING * 24 * 60 * 60 * 1000);
+      // No payout date yet: it's set once the carrier shows the parcel delivered.
       const { data: shippedOrder } = await supabaseAdmin.from('orders').update({
         status: 'shipped',
-        tracking_carrier: String(carrier || '').slice(0, 60),
-        tracking_number: String(trackingNumber).slice(0, 80),
+        tracking_carrier: carrierKey,
+        tracking_number: number.slice(0, 80),
         shipped_at: shippedAt.toISOString(),
-        release_at: releaseAt.toISOString(),
+        release_at: null,
         updated_at: shippedAt.toISOString(),
       }).eq('id', order.id).eq('status', 'paid').select('*').maybeSingle();
-      if (shippedOrder) await emails.orderShipped(shippedOrder);
+      if (shippedOrder) {
+        const { order: tracked } = await refreshTracking(shippedOrder).catch(() => ({ order: shippedOrder }));
+        await emails.orderShipped(tracked);
+      }
       return res.status(200).json({ ok: true });
     }
 

@@ -71,11 +71,11 @@ async function orderPaid(order) {
           <b>2.</b> Pack it in a box no bigger or heavier than you listed (${esc(boxText(order))}), tape the label on, and drop it off within 3 days.<br>
           <b>3.</b> In My Orders, click <b>Mark shipped</b>. The tracking number (${esc(order.tracking_number || '')}) is already filled in.</p>
        ${shippingBlock(order.shipping)}
-       <p>LockerRoom holds the payment until the buyer confirms it arrived as described, or automatically 10 days after you mark it shipped. You'll receive the sale price minus LockerRoom's ${feePct}% fee.</p>`
+       <p>LockerRoom holds the payment until the buyer confirms it arrived as described, or automatically a few days after the carrier shows it delivered. You'll receive the sale price minus LockerRoom's ${feePct}% fee.</p>`
     : `<p><b>Your ${esc(order.listing_name)} sold for ${usd(order.amount)}${Number(order.shipping_amount) > 0 ? `, plus ${usd(order.shipping_amount)} the buyer paid for shipping` : ''}.</b></p>
        <p>Pack it carefully and ship it within 3 days with tracking${order.ship_quote ? ` (the buyer paid for ${esc(order.ship_quote.carrier)} ${esc(order.ship_quote.service)}; use that or a similar tracked service)` : ''}. Then mark it shipped with the tracking number in My Orders. The buyer's shipping payment is added to your payout.</p>
        ${shippingBlock(order.shipping)}
-       <p>LockerRoom holds the payment until the buyer confirms it arrived as described, or automatically 10 days after you mark it shipped. You'll receive the sale price minus LockerRoom's ${feePct}% fee${Number(order.shipping_amount) > 0 ? ', plus the full shipping amount' : ''}.</p>`;
+       <p>When you mark it shipped, choose the carrier and enter the tracking number. You're paid when the buyer confirms it arrived, or automatically a few days after the carrier shows it delivered. You'll receive the sale price minus LockerRoom's ${feePct}% fee${Number(order.shipping_amount) > 0 ? ', plus the full shipping amount' : ''}.</p>`;
   await Promise.all([
     send(sellerEmail, `You sold ${order.listing_name} — time to ship`, sellerBody + button('Mark it shipped')),
     send(order.buyer_email, `Order confirmed: ${order.listing_name}`,
@@ -96,12 +96,34 @@ async function labelFailed(order) {
      <p>You can also buy the label by hand in the Shippo dashboard and send it to the seller.</p>`);
 }
 
+const CARRIER_NAMES = { canada_post: 'Canada Post', ups: 'UPS', fedex: 'FedEx', purolator: 'Purolator', usps: 'USPS', dhl_express: 'DHL Express', other: '', shippo: 'Test carrier' };
+function carrierName(c) { return CARRIER_NAMES[c] ?? c ?? ''; }
+
 async function orderShipped(order) {
   await send(order.buyer_email, `Shipped: ${order.listing_name}`,
     `<p><b>Your ${esc(order.listing_name)} is on the way.</b></p>
-     <p>Tracking: ${esc(order.tracking_carrier)} ${esc(order.tracking_number)}</p>
-     <p>When it arrives, check it matches the listing, then tap "It arrived as described" in My Orders. If you don't confirm or report a problem by ${new Date(order.release_at).toDateString()}, the seller is paid automatically.</p>
-     ${button('Confirm delivery')}`);
+     <p>Tracking: ${esc(carrierName(order.tracking_carrier))} ${esc(order.tracking_number)}</p>
+     <p>When it arrives, check it matches the listing, then tap "It arrived as described" in My Orders. If something's wrong, tap "Report a problem". The seller isn't paid until the carrier shows it delivered and you've had a few days to check it.</p>
+     ${button('View your order')}`);
+}
+
+async function orderDelivered(order) {
+  const by = order.release_at ? new Date(order.release_at).toDateString() : 'in a few days';
+  await send(order.buyer_email, `Delivered: ${order.listing_name}`,
+    `<p><b>${esc(carrierName(order.tracking_carrier) || 'The carrier')} shows your ${esc(order.listing_name)} as delivered.</b></p>
+     <p>Give it a check. If it's as described, tap "It arrived as described" in My Orders. If anything's wrong, tap "Report a problem" before ${esc(by)}. After that, the seller is paid automatically.</p>
+     ${button('Check your order')}`);
+}
+
+async function shipmentAlert(order, reason) {
+  const sellerEmail = await emailFor(order.seller_id);
+  await send(ADMIN, `Check shipment: ${order.listing_name} (order ${order.id})`,
+    `<p><b>This order's payout is on hold until someone looks at it.</b></p>
+     <p>${esc(reason)}</p>
+     <p>Order: ${esc(order.id)}<br>Carrier: ${esc(carrierName(order.tracking_carrier) || order.tracking_carrier)} · Tracking: ${esc(order.tracking_number)}<br>
+     Status: ${esc(order.tracking_status || 'not checked')} ${esc(order.tracking_status_detail || '')}<br>
+     Buyer: ${esc(order.buyer_email)} · Seller: ${esc(sellerEmail)}</p>
+     <p>Options: ask the seller for proof of shipment, refund the buyer in Stripe, or release by hand (see OPERATIONS.md).</p>`);
 }
 
 async function orderReleased(order) {
@@ -130,4 +152,4 @@ async function orderProblem(order, reason) {
   ]);
 }
 
-module.exports = { orderPaid, orderShipped, orderReleased, orderProblem, labelFailed };
+module.exports = { orderPaid, orderShipped, orderDelivered, shipmentAlert, orderReleased, orderProblem, labelFailed };
