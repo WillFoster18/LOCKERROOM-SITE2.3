@@ -32,7 +32,7 @@
       <button data-view="proof" class="navbtn">Proof Runs</button>
       <button data-view="sell" class="navbtn">Sell</button>
       <button data-view="orders" class="navbtn" id="orders-nav" style="display:none;">My Orders</button>
-      <button onclick="openProfileModal()"><span id="profile-nav-label">Set Up Racer Profile</span></button>
+      <button onclick="openProfileModal()"><span id="profile-nav-label">Racer Profile</span></button>
       <button onclick="openAuthModal()"><span id="auth-nav-label">Sign In</span></button>
     </nav>
     <div class="nav-right">
@@ -75,13 +75,9 @@
           <label>Boot Flex Preference</label>
           <input type="number" id="profile-flex" placeholder="e.g. 130">
         </div>
-        <div>
-          <label>Chest (cm, for suits)</label>
-          <input type="number" id="profile-chest" placeholder="e.g. 96">
-        </div>
-        <div>
-          <label>Waist (cm, for suits)</label>
-          <input type="number" id="profile-waist" placeholder="e.g. 80">
+        <div class="full">
+          <label>Height (cm, for race suits)</label>
+          <input type="number" id="profile-height" min="100" max="230" placeholder="e.g. 178">
         </div>
       </div>
       <button class="btn btn-primary" type="submit" style="margin-top:18px; width:100%;">Save Profile</button>
@@ -155,7 +151,7 @@
       <div class="section-head">
         <div class="eyebrow">The AI Fit Confidence engine</div>
         <h2>Know it fits before it ships.</h2>
-        <p>Racers waste money guessing. Enter your profile once — discipline, ski length, boot size and flex, suit measurements — and every listing shows a Fit Confidence score built for your body, not a generic size chart.</p>
+        <p>Racers waste money guessing. Enter your profile once — discipline, ski length, boot size and flex, height for suit sizing — and every listing shows a Fit Confidence score built for your body, not a generic size chart.</p>
       </div>
 
       <div class="fit-panel">
@@ -163,7 +159,7 @@
           <h2>How the score is built</h2>
           <p>Fit Confidence blends the seller's listed specs against your racer profile and gear-specific fit data — not just S/M/L.</p>
           <ul class="fit-steps">
-            <li><span class="n">01</span><span>Build your racer profile once — discipline, ski length, boot size and flex, suit measurements.</span></li>
+            <li><span class="n">01</span><span>Build your racer profile once — discipline, ski length, boot size and flex, height for suit sizing.</span></li>
             <li><span class="n">02</span><span>Our model compares it against the listing's specs: flex, radius, boot volume, suit cut, wear level.</span></li>
             <li><span class="n">03</span><span>You get a single confidence score plus a plain-language explanation of any risk — not a black box.</span></li>
           </ul>
@@ -477,7 +473,7 @@
     <h2>What we collect</h2>
     <ul>
       <li><b>Account:</b> your email address and password (stored securely by our database provider; we never see your password).</li>
-      <li><b>Racer profile (optional):</b> discipline, ski length, boot size and flex, and suit measurements, used only to calculate Fit Confidence.</li>
+      <li><b>Racer profile (optional):</b> discipline, ski length, boot size and flex, and height for suit sizing, used only to calculate Fit Confidence.</li>
       <li><b>Listings:</b> gear details, photos, Proof Run videos, and the seller name you choose. These are public.</li>
       <li><b>Orders:</b> what you bought or sold, amounts, shipping address, and tracking numbers.</li>
       <li><b>Payments:</b> handled by Stripe. LockerRoom never sees or stores your full card number. Sellers give their identity and bank details directly to Stripe.</li>
@@ -580,7 +576,7 @@
         </div>
         <div>
           <label>Category</label>
-          <select id="sell-category" onchange="applyParcelPreset(true)"><option>Skis</option><option>Boots</option><option>Race Suit</option><option>Poles</option><option>Protection</option></select>
+          <select id="sell-category" onchange="applyParcelPreset(true); toggleSuitSize()"><option>Skis</option><option>Boots</option><option>Race Suit</option><option>Poles</option><option>Protection</option></select>
         </div>
         <div>
           <label>Discipline</label>
@@ -593,6 +589,20 @@
         <div>
           <label>Model &amp; Size</label>
           <input type="text" id="sell-model-size" placeholder="e.g. Redster S9, 165cm">
+        </div>
+        <div id="suit-size-field" style="display:none;">
+          <label>Suit size</label>
+          <select id="sell-suit-size">
+            <option value="">Choose size…</option>
+            <optgroup label="Junior (size = height in cm)">
+              <option value="J128">Junior 128</option><option value="J140">Junior 140</option>
+              <option value="J152">Junior 152</option><option value="J164">Junior 164</option>
+            </optgroup>
+            <optgroup label="Adult">
+              <option value="XS">XS</option><option value="S">S</option><option value="M">M</option>
+              <option value="L">L</option><option value="XL">XL</option><option value="XXL">XXL</option>
+            </optgroup>
+          </select>
         </div>
         <div>
           <label>Condition</label>
@@ -635,7 +645,7 @@
         </div>
         <div class="full">
           <label>Fit Notes for the AI Engine</label>
-          <textarea rows="3" id="sell-fit-notes" placeholder="Boot last width, flex rating, binding DIN range, suit chest/waist measurements, etc."></textarea>
+          <textarea rows="3" id="sell-fit-notes" placeholder="Boot last width, flex rating, binding DIN range, how the suit fits, etc."></textarea>
         </div>
         <div class="full">
           <label>Photos</label>

@@ -243,3 +243,22 @@ form.sell-form .legal-check{line-height:1.5;}
 @media (max-width:600px){
   .quote-row .btn, .detail-actions .btn, .proof-empty-card .btn{display:flex; justify-content:center; text-align:center;}
 }
+
+/* ---- Header spacing when signed in ---- */
+.brand{margin-right:28px; flex-shrink:0;}
+nav.links button{white-space:nowrap;}
+nav.links{flex-wrap:nowrap;}
+@media (max-width:1180px) and (min-width:861px){
+  nav.links{gap:2px;}
+  nav.links button{padding:9px 10px; font-size:13.5px;}
+}
+.modal-grid .full{grid-column:1/-1;}
+/* Signed-in nav has 7 links: use the menu button below 1100px so nothing crowds the logo */
+@media (max-width:1100px){
+  .menu-toggle{display:flex;}
+  header.site nav.links{display:flex; position:absolute; top:100%; left:0; right:0; flex-direction:column; align-items:stretch; gap:2px; padding:10px 16px 16px; background:var(--navy); border-bottom:1px solid rgba(255,255,255,.08); box-shadow:0 18px 30px rgba(0,0,0,.35); opacity:0; transform:translateY(-8px); pointer-events:none; transition:opacity .18s ease, transform .18s ease;}
+  header.site.menu-open nav.links{opacity:1; transform:none; pointer-events:auto;}
+  header.site nav.links button{text-align:left; font-size:16px; padding:14px 12px; border-radius:8px;}
+  .wrap.nav{position:relative;}
+}
+@media (min-width:1101px){ header.site nav.links{margin:0 auto;} }

@@ -11,8 +11,8 @@ const DEMO_LISTINGS = [
     specs:[['Discipline','Giant Slalom'],['Length','165 cm'],['Radius','30 m'],['Races Used','18'],['Bindings','Included, DIN 6–14']],
     raw:{category:'Skis', discipline:'Giant Slalom', lengthCm:165, racesUsed:18}},
   {id:'demo-2', bib:'11', cat:'Suits', name:"Spyder World Cup Race Suit", meta:"Men's M · Slalom Cut · 2024", price:310, seller:'T. Whitfield', location:'Stowe, VT', proof:true,
-    specs:[['Discipline','Slalom'],['Size',"Men's M"],['Chest','98 cm'],['Waist','82 cm'],['Races Used','22']],
-    raw:{category:'Race Suit', discipline:'Slalom', chestCm:98, waistCm:82, racesUsed:22}},
+    specs:[['Discipline','Slalom'],['Suit size','M (fits 172–179 cm)'],['Races Used','22']],
+    raw:{category:'Race Suit', discipline:'Slalom', suitSize:'M', racesUsed:22}},
   {id:'demo-3', bib:'23', cat:'Boots', name:"Lange RS 130 Race Boots", meta:"26.5 · 97mm Last · Punched", price:390, seller:'A. Boucher', location:'Ottawa, ON', proof:false,
     specs:[['Size','26.5'],['Last Width','97 mm'],['Flex','130'],['Races Used','40'],['Punches','5th metatarsal, both feet']],
     raw:{category:'Boots', bootLength:26.5, flex:130, racesUsed:40}},
@@ -26,8 +26,8 @@ const DEMO_LISTINGS = [
     specs:[['Size','26.0'],['Last Width','98 mm'],['Flex','130'],['Races Used','25']],
     raw:{category:'Boots', bootLength:26.0, flex:130, racesUsed:25}},
   {id:'demo-7', bib:'19', cat:'Suits', name:"Rossignol Infinity Speed Suit", meta:"Women's S · Downhill/Super G Cut", price:280, seller:'C. Beaulieu', location:'Whistler, BC', proof:false,
-    specs:[['Discipline','Downhill / Super G'],['Size',"Women's S"],['Chest','88 cm'],['Waist','70 cm'],['Races Used','30']],
-    raw:{category:'Race Suit', discipline:'Super G', chestCm:88, waistCm:70, racesUsed:30}},
+    specs:[['Discipline','Downhill / Super G'],['Suit size','S (fits 165–172 cm)'],['Races Used','30']],
+    raw:{category:'Race Suit', discipline:'Super G', suitSize:'S', racesUsed:30}},
   {id:'demo-8', bib:'02', cat:'Skis', name:"Salomon S/Race Slalom Pro", meta:"160cm · 12.5m Radius", price:475, seller:'D. Roy', location:'Sherbrooke, QC', proof:true,
     specs:[['Discipline','Slalom'],['Length','160 cm'],['Radius','12.5 m'],['Races Used','9'],['Bindings','Included']],
     raw:{category:'Skis', discipline:'Slalom', lengthCm:160, racesUsed:9}},
@@ -133,8 +133,7 @@ function openProfileModal(){
   document.getElementById('profile-length').value = existing.preferred_length_cm ?? existing.preferredLengthCm ?? '';
   document.getElementById('profile-bootlength').value = existing.boot_length ?? existing.bootLength ?? '';
   document.getElementById('profile-flex').value = existing.desired_flex ?? existing.desiredFlex ?? '';
-  document.getElementById('profile-chest').value = existing.chest_cm ?? existing.chestCm ?? '';
-  document.getElementById('profile-waist').value = existing.waist_cm ?? existing.waistCm ?? '';
+  document.getElementById('profile-height').value = existing.height_cm ?? existing.heightCm ?? '';
   document.getElementById('profile-modal').classList.add('open');
 }
 
@@ -148,8 +147,8 @@ async function submitProfile(event){
   const preferredLengthCm = parseFloat(document.getElementById('profile-length').value) || null;
   const bootLength = parseFloat(document.getElementById('profile-bootlength').value) || null;
   const desiredFlex = parseFloat(document.getElementById('profile-flex').value) || null;
-  const chestCm = parseFloat(document.getElementById('profile-chest').value) || null;
-  const waistCm = parseFloat(document.getElementById('profile-waist').value) || null;
+  const heightCm = parseFloat(document.getElementById('profile-height').value) || null;
+  if (heightCm != null && (heightCm < 100 || heightCm > 230)) { notify('Enter your height in centimetres, for example 178.', 'info', 'Check your height'); return; }
 
   try {
     if (Backend.isConfigured && currentUser) {
@@ -158,12 +157,11 @@ async function submitProfile(event){
         preferred_length_cm: preferredLengthCm,
         boot_length: bootLength,
         desired_flex: desiredFlex,
-        chest_cm: chestCm,
-        waist_cm: waistCm,
+        height_cm: heightCm,
       });
       currentProfile = await Backend.getProfile(currentUser.id);
     } else {
-      currentProfile = { discipline, preferredLengthCm, bootLength, desiredFlex, chestCm, waistCm };
+      currentProfile = { discipline, preferredLengthCm, bootLength, desiredFlex, heightCm };
       saveLocalProfile(currentProfile);
     }
   } catch (err) {
@@ -180,7 +178,7 @@ async function submitProfile(event){
 function updateProfileBadge(){
   const badge = document.getElementById('profile-nav-label');
   if (!badge) return;
-  badge.textContent = currentProfile ? 'Edit Racer Profile' : 'Set Up Racer Profile';
+  badge.textContent = currentProfile ? 'My Profile' : 'Racer Profile';
 }
 
 
@@ -315,7 +313,8 @@ function updateAuthNav(){
   const label = document.getElementById('auth-nav-label');
   if (!label) return;
   if (!Backend.isConfigured) { label.textContent = 'Sign In'; return; }
-  label.textContent = currentUser ? `Sign Out (${currentUser.email})` : 'Sign In';
+  label.textContent = currentUser ? 'Sign Out' : 'Sign In';
+  label.parentElement.title = currentUser ? `Signed in as ${currentUser.email}` : '';
   const ordersNav = document.getElementById('orders-nav');
   if (ordersNav) ordersNav.style.display = currentUser ? '' : 'none';
 }
@@ -330,8 +329,7 @@ function fitFor(listing){
     preferredLengthCm: p.preferred_length_cm ?? p.preferredLengthCm,
     bootLength: p.boot_length ?? p.bootLength,
     desiredFlex: p.desired_flex ?? p.desiredFlex,
-    chestCm: p.chest_cm ?? p.chestCm,
-    waistCm: p.waist_cm ?? p.waistCm,
+    heightCm: p.height_cm ?? p.heightCm,
   };
   return FitConfidence.computeFitConfidence(normalized, listing.raw);
 }
@@ -769,6 +767,8 @@ async function handleListingSubmit(event){
   const condition = f.querySelector('#sell-condition').value;
   const racesUsed = parseInt(f.querySelector('#sell-races-used').value, 10) || 0;
   const price = parseFloat(f.querySelector('#sell-price').value) || 0;
+  const suitSize = category === 'Race Suit' ? f.querySelector('#sell-suit-size').value : '';
+  if (category === 'Race Suit' && !suitSize) { notify('Pick the suit size so buyers get an accurate fit score.', 'info', 'Suit size needed'); return; }
   if (!brand.trim() || !modelSize.trim()) { notify('Add the brand and the model or size so buyers know exactly what it is.', 'info', 'Brand and model needed'); return; }
   if (!(price >= 1)) { notify('Add an asking price of at least $1.', 'info', 'Price needed'); return; }
   const shipsTo = [];
@@ -802,10 +802,11 @@ async function handleListingSubmit(event){
     location: '',
     specs: [
       ['Discipline', discipline],
+      ...(suitSize ? [['Suit size', `${FitConfidence.SUIT_SIZES[suitSize].label} (fits ${FitConfidence.SUIT_SIZES[suitSize].min}–${FitConfidence.SUIT_SIZES[suitSize].max} cm)`]] : []),
       ['Condition', condition],
       ['Races Used', String(racesUsed)],
     ],
-    raw: { category, discipline, racesUsed },
+    raw: { category, discipline, racesUsed, ...(suitSize ? { suitSize } : {}) },
   };
 
   const submitBtn = document.getElementById('sell-submit');
@@ -823,6 +824,7 @@ async function handleListingSubmit(event){
     rerenderAll();
     notify("Racers can now find it in Browse. We'll email you the moment it sells.", 'success', 'Your gear is live');
     f.reset();
+    toggleSuitSize();
     document.getElementById('sell-proof-preview').innerHTML = '';
     document.getElementById('sell-photos-preview').innerHTML = '';
     switchView('browse');
@@ -877,6 +879,13 @@ const PARCEL_PRESETS = {
   'Skis': [190, 30, 15, 7], 'Boots': [45, 38, 30, 6], 'Race Suit': [40, 30, 10, 1],
   'Poles': [140, 15, 10, 2], 'Protection': [60, 40, 20, 3],
 };
+function toggleSuitSize(){
+  const isSuit = document.getElementById('sell-category')?.value === 'Race Suit';
+  const field = document.getElementById('suit-size-field');
+  if (field) field.style.display = isSuit ? '' : 'none';
+  const model = document.getElementById('sell-model-size');
+  if (model) model.placeholder = isSuit ? 'e.g. World Cup GS suit, 2024' : 'e.g. Redster S9, 165cm';
+}
 function applyParcelPreset(force){
   const cat = document.getElementById('sell-category')?.value;
   const p = PARCEL_PRESETS[cat]; if (!p) return;
@@ -897,6 +906,7 @@ async function prefillShipFrom(){
 
 async function updateSellFeeRate(){
   applyParcelPreset(false);
+  toggleSuitSize();
   prefillShipFrom();
   const box = document.getElementById('sell-fee-rate');
   if (!box) return;
