@@ -414,16 +414,16 @@ async function getShipQuote(listingId, price){
 const BUYER_FEE = { rate: 0.02, min: 3, max: 12 };
 function buyerFeeFor(price){ return Math.round(Math.min(BUYER_FEE.max, Math.max(BUYER_FEE.min, Number(price) * BUYER_FEE.rate)) * 100) / 100; }
 function fmtMoney(n){ return `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`; }
-function protectionOn(){ const el = document.getElementById('buyer-protection'); return !el || el.checked; }
+function protectionOn(){ return true; } // Buyer Protection is included on every order
+function totalWithFee(price){ return Math.round((Number(price) + buyerFeeFor(price)) * 100) / 100; }
 
 function protectionHtml(l){
   const fee = buyerFeeFor(l.price);
-  return `<label class="protection-box" id="protection-box">
-    <input type="checkbox" id="buyer-protection" checked onchange="refreshBuyTotal(${Number(l.price)})">
+  return `<div class="protection-box">
     <span class="protection-shield"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8.3-7 10-4-1.7-7-5.4-7-10V6z"/><path d="M8.8 12.2l2.2 2.2 4.4-4.6" stroke-linecap="round"/></svg></span>
-    <span class="protection-text"><b>Buyer Protection · ${fmtMoney(fee)}</b>
+    <span class="protection-text"><b>Buyer Protection included · ${fmtMoney(fee)}</b>
       <span>Your payment is held until the gear arrives as described. If it doesn't, LockerRoom steps in and you can get your money back.</span></span>
-  </label>`;
+  </div>`;
 }
 
 function setBuyLabel(price, ship){
@@ -462,7 +462,7 @@ function renderCard(l, i){
       <h3>${esc(l.name)}</h3>
       <div class="meta">${esc(l.meta)}</div>
       <div class="card-foot">
-        <span class="price">$${l.price}</span>
+        <span class="price">${fmtMoney(totalWithFee(l.price))}<small class="price-note">incl. Buyer Protection</small></span>
         ${fitChipHtml(l)}
       </div>
       ${shipSummary(l) ? `<div class="card-ship">${shipSummary(l)}</div>` : ''}
@@ -555,7 +555,7 @@ function renderFeedSlide(entry, i){
       </div>
       <div class="feed-listing-name">${esc(l.name)}${isSample(l) ? ' <span class="sample-tag" style="position:static; vertical-align:middle;">Sample</span>' : ''}</div>
       <div class="feed-meta-row">
-        <span class="feed-price">$${l.price}</span>
+        <span class="feed-price">${fmtMoney(totalWithFee(l.price))}</span>
         ${fit.score != null ? `<span class="feed-fit-chip">${fit.score.toFixed(0)} Fit</span>` : ''}
       </div>
       <div class="feed-actions">
@@ -639,7 +639,8 @@ async function showDetail(id){
     <div class="detail-info">
       <div class="cat">${esc(l.cat)}</div>
       <h1>${esc(l.name)}</h1>
-      <div class="price-row"><span class="price">$${l.price}</span>${fit.score != null ? `<span class="fit-chip">${fit.score.toFixed(0)} Fit Confidence</span>` : ''}</div>
+      <div class="price-row"><span class="price">${fmtMoney(totalWithFee(l.price))}</span>${fit.score != null ? `<span class="fit-chip">${fit.score.toFixed(0)} Fit Confidence</span>` : ''}</div>
+      <div class="price-breakdown">${fmtMoney(l.price)} item + ${fmtMoney(buyerFeeFor(l.price))} Buyer Protection · shipping calculated at checkout</div>
       <div class="seller-row">
         <div class="seller-avatar">${esc(l.seller.split(' ').map(w=>w[0]).join(''))}</div>
         <div>Sold by <b>${esc(l.seller)}</b>${l.team ? `<span class="team-badge">Verified Team · ${esc(l.team)}</span>` : ''}${l.location ? ' · ' + esc(l.location) : ''}</div>
@@ -661,10 +662,10 @@ async function showDetail(id){
           : currentUser && l.sellerId === currentUser.id
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">This is your listing</button>`
           : l.parcel
-          ? `${liveShipHtml(l)}${protectionHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price} + shipping</button>`
+          ? `${liveShipHtml(l)}${protectionHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — ${fmtMoney(totalWithFee(l.price))} + shipping</button>`
           : (l.shipCa == null && l.shipUs == null)
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Shipping not set up for this listing</button>`
-          : `${shipChoiceHtml(l)}${protectionHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price} + shipping</button>`}
+          : `${shipChoiceHtml(l)}${protectionHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — ${fmtMoney(totalWithFee(l.price))} + shipping</button>`}
         ${!isSample(l) && !(currentUser && l.sellerId === currentUser.id) ? `<p class="legal-agree" style="margin-top:10px; width:100%;">Used gear, sold by an independent seller. By buying, you agree to the <a href="#" data-view="terms" onclick="event.preventDefault(); switchView('terms')">Terms</a> and <a href="#" onclick="event.preventDefault(); switchView('refunds')">Buyer Protection Policy</a>.</p>` : ''}
         <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="notify('You\'ll be able to message sellers directly very soon.', 'info', 'Coming soon')">Message Seller</button>
       </div>
@@ -721,7 +722,7 @@ async function handleBuyNow(listingId){
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`,
       },
-      body: JSON.stringify({ listingId, shipTo, postal, buyerProtection: protectionOn() }),
+      body: JSON.stringify({ listingId, shipTo, postal }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Checkout failed.');

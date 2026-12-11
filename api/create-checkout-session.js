@@ -31,8 +31,8 @@ module.exports = async (req, res) => {
     const buyer = await requireUser(req);
     if (!buyer) return res.status(401).json({ error: 'Sign in required.' });
 
-    const { listingId, shipTo, postal, buyerProtection } = req.body || {};
-    const protectedOrder = buyerProtection !== false; // on unless the buyer unticked it
+    const { listingId, shipTo, postal } = req.body || {};
+    const protectedOrder = true; // Buyer Protection is a standard fee on every order
     if (!listingId) return res.status(400).json({ error: 'Missing listingId.' });
     const country = String(shipTo || '').toUpperCase();
     if (!['CA', 'US'].includes(country)) return res.status(400).json({ error: 'Choose where the item is shipping to.' });
