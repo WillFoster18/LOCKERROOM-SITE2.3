@@ -262,3 +262,25 @@ nav.links{flex-wrap:nowrap;}
   .wrap.nav{position:relative;}
 }
 @media (min-width:1101px){ header.site nav.links{margin:0 auto;} }
+
+/* ---- Featured listings ---- */
+.featured-tag{position:absolute; top:10px; right:10px; background:#F5B700; color:#0A0B0D; font-family:var(--mono); font-size:10.5px; font-weight:700; letter-spacing:1px; text-transform:uppercase; padding:4px 9px; border-radius:4px; box-shadow:0 2px 8px rgba(0,0,0,.2);}
+.card-featured{box-shadow:0 0 0 2px #F5B700, 0 8px 24px rgba(245,183,0,.18);}
+.card-img{position:relative;}
+.featured-status{display:inline-flex; align-items:center; font-size:13px; font-weight:700; color:#8a6500; background:#FFF4D6; border-radius:8px; padding:9px 12px;}
+.promo-options{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:4px 0 18px;}
+.promo-option{position:relative; display:flex; flex-direction:column; align-items:center; gap:4px; padding:20px 12px; border:1.5px solid var(--snow-2); border-radius:14px; background:var(--white); cursor:pointer; font:inherit; color:var(--navy); transition:border-color .15s, transform .15s, box-shadow .15s;}
+.promo-option b{font-size:16px;}
+.promo-option span{font-family:var(--display); font-size:28px; font-weight:700;}
+.promo-option em{position:absolute; top:-10px; font-style:normal; font-size:11px; font-weight:700; background:#1E4FD6; color:#fff; padding:3px 9px; border-radius:20px;}
+.promo-option:hover{border-color:#1E4FD6; transform:translateY(-2px); box-shadow:0 8px 20px rgba(30,79,214,.15);}
+.promo-option.best{border-color:#1E4FD6;}
+
+/* ---- Buyer Protection on the listing page ---- */
+.protection-box{width:100%; display:flex; gap:12px; align-items:flex-start; background:#EEF5EF; border:1.5px solid #9BD3AC; border-radius:12px; padding:14px 16px; margin:4px 0 14px; cursor:pointer; transition:background .15s, border-color .15s, opacity .15s;}
+.protection-box input{margin-top:4px; width:18px; height:18px; flex:none; accent-color:#1f9d55; cursor:pointer;}
+.protection-shield{flex:none; color:#1f9d55; margin-top:1px;}
+.protection-text{display:flex; flex-direction:column; gap:3px; font-size:13px; color:#3b4350; line-height:1.45;}
+.protection-text b{font-size:14.5px; color:var(--navy);}
+.protection-box.off{background:var(--snow); border-color:var(--snow-2);}
+.protection-box.off .protection-shield{color:#9aa3ad;}

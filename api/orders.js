@@ -20,21 +20,28 @@ async function reconcilePending(userId) {
       .eq('status', 'pending')
       .not('stripe_checkout_session_id', 'is', null)
       .limit(5);
-    if (!pending || !pending.length) return;
     const { onCheckoutCompleted } = require('./webhook');
-    for (const o of pending) {
+    for (const o of pending || []) {
       const session = await stripe.checkout.sessions.retrieve(o.stripe_checkout_session_id);
       if (session.status === 'complete' && session.payment_status === 'paid') {
         console.log('Reconciled paid order missed by webhook', o.id);
         await onCheckoutCompleted(session);
       }
     }
+    // Same safety net for paid listing promotions.
+    const { data: boosts } = await supabaseAdmin.from('listing_boosts')
+      .select('stripe_checkout_session_id').eq('seller_id', userId).eq('status', 'pending')
+      .not('stripe_checkout_session_id', 'is', null).limit(5);
+    for (const b of boosts || []) {
+      const session = await stripe.checkout.sessions.retrieve(b.stripe_checkout_session_id);
+      if (session.status === 'complete' && session.payment_status === 'paid') await onCheckoutCompleted(session);
+    }
   } catch (err) {
     console.error('Reconcile failed', err.message);
   }
 }
 
-const PUBLIC_FIELDS = 'id, listing_id, listing_name, amount, shipping_amount, ship_country, currency, fee_rate, status, shipping, tracking_carrier, tracking_number, label_url, problem_note, shipped_at, release_at, released_at, transfer_amount, transfer_currency, created_at, buyer_id, seller_id, buyer_email';
+const PUBLIC_FIELDS = 'id, listing_id, listing_name, amount, shipping_amount, buyer_fee, buyer_protection, ship_country, currency, fee_rate, status, shipping, tracking_carrier, tracking_number, label_url, problem_note, shipped_at, release_at, released_at, transfer_amount, transfer_currency, created_at, buyer_id, seller_id, buyer_email';
 
 module.exports = async (req, res) => {
   try {
@@ -91,6 +98,9 @@ module.exports = async (req, res) => {
 
     if (action === 'problem') {
       if (order.buyer_id !== user.id) return res.status(403).json({ error: 'Only the buyer can report a problem.' });
+      if (order.buyer_protection === false) {
+        return res.status(400).json({ error: "This order was placed without Buyer Protection, so LockerRoom can't hold the payment or step in. Please contact the seller directly." });
+      }
       const { data: updated } = await supabaseAdmin.from('orders').update({
         status: 'problem',
         problem_note: String(note || 'Buyer reported a problem.').slice(0, 1000),

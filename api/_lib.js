@@ -22,6 +22,17 @@ const supabaseAdmin = createClient(process.env.SUPABASE_URL, process.env.SUPABAS
 const FEE_RATE_INDIVIDUAL = 0.09;
 const FEE_RATE_TEAM = 0.05;
 
+// Buyer protection fee, paid by the buyer on top of the item and shipping.
+// Kept entirely by LockerRoom. 2% of the item price, between $3 and $12.
+const BUYER_FEE = { rate: 0.02, min: 3, max: 12 };
+function buyerFeeFor(itemPrice) {
+  const raw = Number(itemPrice) * BUYER_FEE.rate;
+  return Math.round(Math.min(BUYER_FEE.max, Math.max(BUYER_FEE.min, raw)) * 100) / 100;
+}
+
+// Paid promotion: listing shows first in Browse with a Featured badge.
+const BOOST_OPTIONS = { 7: 5.00, 14: 9.00 }; // days -> USD
+
 // After the seller marks an order shipped, the buyer has this long to confirm
 // receipt or report a problem. If they do neither, the seller is paid automatically.
 // (Allows ~7 days for shipping plus a 3-day inspection window.)
@@ -121,7 +132,8 @@ async function releaseOrder(orderId, fromStatuses = ['shipped']) {
     // seller gets the item share only. Otherwise the seller paid for shipping
     // themselves and gets the shipping money too.
     const sellerShip = claimed.label_url ? 0 : ship;
-    const sellerShare = (item * (1 - Number(claimed.fee_rate)) + sellerShip) / (item + ship);
+    const buyerFee = Number(claimed.buyer_fee || 0); // LockerRoom's, never the seller's
+    const sellerShare = (item * (1 - Number(claimed.fee_rate)) + sellerShip) / (item + ship + buyerFee);
     const transferAmount = Math.floor(gross * sellerShare);
 
     const transfer = await stripe.transfers.create({
@@ -162,6 +174,6 @@ async function releaseOrder(orderId, fromStatuses = ['shipped']) {
 
 module.exports = {
   stripe, supabaseAdmin,
-  FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM, AUTO_RELEASE_DAYS_AFTER_SHIPPING, SELLER_COUNTRIES,
+  FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM, BUYER_FEE, buyerFeeFor, BOOST_OPTIONS, AUTO_RELEASE_DAYS_AFTER_SHIPPING, SELLER_COUNTRIES,
   requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, releaseOrder, isVerifiedTeamSeller,
 };

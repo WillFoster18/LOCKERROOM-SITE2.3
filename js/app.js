@@ -89,7 +89,12 @@ async function loadListings(){
         proof: !!row.has_proof_run,
         specs: row.specs || [],
         raw: row.raw || {},
+        featuredUntil: row.featured_until || null,
       }));
+      // Paid promotions first (newest promotion first), then newest listings.
+      const featured = (l) => l.featuredUntil && Date.parse(l.featuredUntil) > Date.now();
+      listings.sort((a, b) => (featured(b) - featured(a)) || 0);
+      listings.forEach((l, i) => { l.featured = featured(l); l.bib = String(i + 1).padStart(2, '0'); });
     } else {
       listings = []; // no real listings yet: show empty states, never fake gear
     }
@@ -405,25 +410,52 @@ async function getShipQuote(listingId, price){
   updateLiveTotal(price);
 }
 
-function updateLiveTotal(price){
+// Buyer Protection: same formula as the server (2% of item, $3–$12). Ticked by default.
+const BUYER_FEE = { rate: 0.02, min: 3, max: 12 };
+function buyerFeeFor(price){ return Math.round(Math.min(BUYER_FEE.max, Math.max(BUYER_FEE.min, Number(price) * BUYER_FEE.rate)) * 100) / 100; }
+function fmtMoney(n){ return `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`; }
+function protectionOn(){ const el = document.getElementById('buyer-protection'); return !el || el.checked; }
+
+function protectionHtml(l){
+  const fee = buyerFeeFor(l.price);
+  return `<label class="protection-box" id="protection-box">
+    <input type="checkbox" id="buyer-protection" checked onchange="refreshBuyTotal(${Number(l.price)})">
+    <span class="protection-shield"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8.3-7 10-4-1.7-7-5.4-7-10V6z"/><path d="M8.8 12.2l2.2 2.2 4.4-4.6" stroke-linecap="round"/></svg></span>
+    <span class="protection-text"><b>Buyer Protection · ${fmtMoney(fee)}</b>
+      <span>Your payment is held until the gear arrives as described. If it doesn't, LockerRoom steps in and you can get your money back.</span></span>
+  </label>`;
+}
+
+function setBuyLabel(price, ship){
   const btn = document.getElementById('buy-now-btn');
   if (!btn) return;
-  btn.textContent = currentQuote ? `Buy Now — $${(price + currentQuote.usd).toFixed((price + currentQuote.usd) % 1 ? 2 : 0)}` : `Buy Now — $${price} + shipping`;
+  const fee = protectionOn() ? buyerFeeFor(price) : 0;
+  btn.textContent = ship == null
+    ? `Buy Now — ${fmtMoney(price + fee)} + shipping`
+    : `Buy Now — ${fmtMoney(price + ship + fee)}`;
+  const box = document.getElementById('protection-box');
+  if (box) box.classList.toggle('off', !protectionOn());
+}
+
+function refreshBuyTotal(price){
+  if (document.getElementById('ship-postal')) return updateLiveTotal(price);
+  return updateBuyTotal(price);
+}
+
+function updateLiveTotal(price){
+  setBuyLabel(price, currentQuote ? currentQuote.usd : null);
 }
 
 function updateBuyTotal(price){
   const sel = document.querySelector('input[name="ship-to"]:checked');
-  const btn = document.getElementById('buy-now-btn');
-  if (!btn) return;
-  const ship = sel ? Number(sel.dataset.ship) : null;
-  btn.textContent = ship == null ? `Buy Now — $${price} + shipping` : `Buy Now — $${(price + ship).toFixed((price + ship) % 1 ? 2 : 0)}`;
+  setBuyLabel(price, sel ? Number(sel.dataset.ship) : null);
 }
 
 function renderCard(l, i){
   const cover = l.photos && l.photos[0];
-  return `<div class="card" onclick="showDetail('${l.id}')">
+  return `<div class="card${l.featured ? ' card-featured' : ''}" onclick="showDetail('${l.id}')">
     <div class="card-img${cover ? ' has-photo' : ''}" style="background:${cover ? `url('${encodeURI(cover)}')` : grad(i)}">
-      <span class="bib-tag">BIB ${esc(l.bib)}</span>${isSample(l) ? `<span class="sample-tag">Sample</span>` : ''}${cover ? '' : esc(l.name.split(' ').slice(0,2).join(' '))}
+      <span class="bib-tag">BIB ${esc(l.bib)}</span>${l.featured ? `<span class="featured-tag">★ Featured</span>` : ''}${isSample(l) ? `<span class="sample-tag">Sample</span>` : ''}${cover ? '' : esc(l.name.split(' ').slice(0,2).join(' '))}
     </div>
     <div class="card-body">
       <div class="cat">${esc(l.cat)}${l.team ? `<span class="team-badge">Verified Team</span>` : ''}</div>
@@ -613,6 +645,9 @@ async function showDetail(id){
         <div>Sold by <b>${esc(l.seller)}</b>${l.team ? `<span class="team-badge">Verified Team · ${esc(l.team)}</span>` : ''}${l.location ? ' · ' + esc(l.location) : ''}</div>
       </div>
       ${currentUser && l.sellerId === currentUser.id ? `<div class="owner-actions">
+        ${l.featured
+          ? `<span class="featured-status">★ Featured until ${fmtDate(l.featuredUntil)}</span><button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="promoteListing('${l.id}')">Extend</button>`
+          : `<button class="btn btn-primary" onclick="promoteListing('${l.id}')">★ Feature this listing</button>`}
         <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="editListingPrice('${l.id}')">Change price</button>
         <button class="btn btn-ghost" style="color:#A12020; border-color:#F1B5B5;" onclick="removeMyListing('${l.id}')">Remove listing</button>
       </div>` : ''}
@@ -626,10 +661,10 @@ async function showDetail(id){
           : currentUser && l.sellerId === currentUser.id
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">This is your listing</button>`
           : l.parcel
-          ? `${liveShipHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price} + shipping</button>`
+          ? `${liveShipHtml(l)}${protectionHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price} + shipping</button>`
           : (l.shipCa == null && l.shipUs == null)
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Shipping not set up for this listing</button>`
-          : `${shipChoiceHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price} + shipping</button>`}
+          : `${shipChoiceHtml(l)}${protectionHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — $${l.price} + shipping</button>`}
         ${!isSample(l) && !(currentUser && l.sellerId === currentUser.id) ? `<p class="legal-agree" style="margin-top:10px; width:100%;">Used gear, sold by an independent seller. By buying, you agree to the <a href="#" data-view="terms" onclick="event.preventDefault(); switchView('terms')">Terms</a> and <a href="#" onclick="event.preventDefault(); switchView('refunds')">Buyer Protection Policy</a>.</p>` : ''}
         <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="notify('You\'ll be able to message sellers directly very soon.', 'info', 'Coming soon')">Message Seller</button>
       </div>
@@ -637,7 +672,7 @@ async function showDetail(id){
   `;
 
   currentQuote = null;
-  if (!l.parcel) updateBuyTotal(Number(l.price));
+  refreshBuyTotal(Number(l.price));
 
   // Real, hosted Proof Run videos (once backend is configured) play for real here.
   if (l.proof && Backend.isConfigured) {
@@ -686,7 +721,7 @@ async function handleBuyNow(listingId){
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`,
       },
-      body: JSON.stringify({ listingId, shipTo, postal }),
+      body: JSON.stringify({ listingId, shipTo, postal, buyerProtection: protectionOn() }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Checkout failed.');
@@ -705,6 +740,9 @@ function checkCheckoutRedirect(){
   } else if (checkout === 'cancel') {
     setTimeout(() => notify('No payment was made. The item is held for you for up to 30 minutes if you change your mind.', 'info', 'Checkout cancelled'), 400);
   }
+  const promoted = params.get('promoted');
+  if (promoted === 'success') setTimeout(() => notify('Your listing now shows first in Browse with a ★ Featured badge. It can take a few seconds to appear.', 'success', "You're featured!"), 400);
+  if (promoted === 'cancel') setTimeout(() => notify('No payment was made. You can feature your listing any time from its page.', 'info', 'Promotion cancelled'), 400);
   if (params.get('view') === 'orders') pendingViewAfterInit = 'orders';
   const payouts = params.get('payouts');
   if (payouts === 'return') {
@@ -712,7 +750,8 @@ function checkCheckoutRedirect(){
   } else if (payouts === 'refresh') {
     pendingPayoutsRefresh = true;
   }
-  if (checkout || payouts || params.get('view')) {
+  if (checkout || payouts || promoted || params.get('view')) {
+    params.delete('promoted');
     params.delete('checkout');
     params.delete('payouts');
     params.delete('view');
@@ -857,6 +896,37 @@ async function removeMyListing(listingId){
     switchView('browse');
     notify('Your listing has been taken down.', 'success', 'Listing removed');
   } catch (e) { notifyError(e.message, "Couldn't remove the listing"); }
+}
+
+async function promoteListing(listingId){
+  const l = listings.find(x => String(x.id) === String(listingId));
+  const days = await pickPromotion(l);
+  if (!days) return;
+  try {
+    const { url } = await api('/api/promote', { method: 'POST', body: JSON.stringify({ listingId, days }) });
+    window.location.href = url;
+  } catch (e) { notifyError(e.message, "Couldn't start the promotion"); }
+}
+
+function pickPromotion(l){
+  return new Promise(resolve => {
+    const wrap = document.createElement('div');
+    wrap.className = 'ui-dialog-backdrop';
+    wrap.innerHTML = `<div class="ui-dialog" role="dialog" aria-modal="true">
+      <h3>Feature this listing</h3>
+      <p>${l && l.featured ? `Already featured until ${fmtDate(l.featuredUntil)}. Extra days are added on top. ` : ''}Featured listings show first in Browse with a ★ Featured badge, so more racers see them.</p>
+      <div class="promo-options">
+        <button class="promo-option" data-days="7"><b>7 days</b><span>$5</span></button>
+        <button class="promo-option best" data-days="14"><b>14 days</b><span>$9</span><em>Best value</em></button>
+      </div>
+      <div class="ui-dialog-actions"><button class="btn btn-ghost ui-cancel" type="button">Not now</button></div>
+    </div>`;
+    document.body.appendChild(wrap);
+    const done = (v) => { wrap.remove(); resolve(v); };
+    wrap.querySelectorAll('.promo-option').forEach(b => b.onclick = () => done(Number(b.dataset.days)));
+    wrap.querySelector('.ui-cancel').onclick = () => done(null);
+    wrap.addEventListener('click', e => { if (e.target === wrap) done(null); });
+  });
 }
 
 async function editListingPrice(listingId){
@@ -1025,7 +1095,7 @@ function renderPurchase(o){
   if (o.status === 'paid' || o.status === 'shipped') {
     actions = `<div class="order-actions">
       <button class="btn btn-primary" onclick="orderAction('${o.id}','confirm')">It arrived as described</button>
-      <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="reportProblem('${o.id}')">Report a problem</button>
+      ${o.buyer_protection === false ? '' : `<button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="reportProblem('${o.id}')">Report a problem</button>`}
     </div>`;
   }
   const hold = o.status === 'shipped' && o.release_at
@@ -1034,7 +1104,8 @@ function renderPurchase(o){
       ${statusChip(o.status)}
       <h4>${esc(o.listing_name)}</h4>
       <div class="order-meta">
-        <div>${withShip(o)} · Ordered ${fmtDate(o.created_at)}</div>
+        <div>${withShip(o)}${Number(o.buyer_fee) > 0 ? ` + ${money(o.buyer_fee, o.currency)} Buyer Protection` : ''} · Ordered ${fmtDate(o.created_at)}</div>
+        ${o.buyer_protection === false ? `<div>No Buyer Protection on this order.</div>` : ''}
         ${tracking(o)}${hold}
         ${o.problem_note ? `<div><b>Problem:</b> ${esc(o.problem_note)}</div>` : ''}
       </div>

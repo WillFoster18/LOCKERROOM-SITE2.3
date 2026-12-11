@@ -79,9 +79,11 @@ async function orderPaid(order) {
   await Promise.all([
     send(sellerEmail, `You sold ${order.listing_name} — time to ship`, sellerBody + button('Mark it shipped')),
     send(order.buyer_email, `Order confirmed: ${order.listing_name}`,
-      `<p><b>Thanks for your order.</b> You paid ${usd(Number(order.amount) + Number(order.shipping_amount || 0))} for ${esc(order.listing_name)}${Number(order.shipping_amount) > 0 ? ` (${usd(order.amount)} + ${usd(order.shipping_amount)} shipping)` : ''}.</p>
+      `<p><b>Thanks for your order.</b> You paid ${usd(Number(order.amount) + Number(order.shipping_amount || 0) + Number(order.buyer_fee || 0))} for ${esc(order.listing_name)} (${usd(order.amount)}${Number(order.shipping_amount) > 0 ? ` + ${usd(order.shipping_amount)} shipping` : ''}${Number(order.buyer_fee) > 0 ? ` + ${usd(order.buyer_fee)} Buyer Protection` : ''}).</p>
        <p>The seller has been asked to ship within 3 days. We'll email you the tracking number as soon as it ships.</p>
-       <p>Your payment is held by LockerRoom until you confirm the gear arrived as described. If something's wrong, use "Report a problem" in My Orders before confirming.</p>
+       ${order.buyer_protection === false
+         ? `<p>This order was placed without Buyer Protection. Your payment is still held until the gear arrives, but if there's an issue you'll need to sort it out with the seller directly.</p>`
+         : `<p>You're covered by LockerRoom Buyer Protection: your payment is held until you confirm the gear arrived as described. If something's wrong, use "Report a problem" in My Orders before confirming.</p>`}
        ${button('View your order')}`),
   ]);
 }

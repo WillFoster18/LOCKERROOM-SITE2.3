@@ -16,7 +16,7 @@
 
 const {
   stripe, supabaseAdmin, FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM,
-  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, isVerifiedTeamSeller,
+  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, isVerifiedTeamSeller, buyerFeeFor,
 } = require('./_lib');
 const shippingLib = require('./_shipping');
 
@@ -31,7 +31,8 @@ module.exports = async (req, res) => {
     const buyer = await requireUser(req);
     if (!buyer) return res.status(401).json({ error: 'Sign in required.' });
 
-    const { listingId, shipTo, postal } = req.body || {};
+    const { listingId, shipTo, postal, buyerProtection } = req.body || {};
+    const protectedOrder = buyerProtection !== false; // on unless the buyer unticked it
     if (!listingId) return res.status(400).json({ error: 'Missing listingId.' });
     const country = String(shipTo || '').toUpperCase();
     if (!['CA', 'US'].includes(country)) return res.status(400).json({ error: 'Choose where the item is shipping to.' });
@@ -91,6 +92,8 @@ module.exports = async (req, res) => {
         buyer_email: buyer.email,
         amount: price,
         shipping_amount: shipping,
+        buyer_protection: protectedOrder,
+        buyer_fee: protectedOrder ? buyerFeeFor(price) : 0,
         ship_country: country,
         ship_quote: shipQuote,
         currency: 'usd',
@@ -114,7 +117,17 @@ module.exports = async (req, res) => {
           unit_amount: Math.round(price * 100),
         },
         quantity: 1,
-      }],
+      }, ...(protectedOrder ? [{
+        price_data: {
+          currency: 'usd',
+          product_data: {
+            name: 'LockerRoom Buyer Protection',
+            description: 'Payment held until it arrives as described, with help from LockerRoom if it doesn\'t.',
+          },
+          unit_amount: Math.round(buyerFeeFor(price) * 100),
+        },
+        quantity: 1,
+      }] : [])],
       customer_email: buyer.email,
       shipping_address_collection: { allowed_countries: [country] },
       phone_number_collection: { enabled: true }, // carriers need a phone for delivery and customs

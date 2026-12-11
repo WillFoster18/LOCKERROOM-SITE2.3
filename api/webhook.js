@@ -63,8 +63,24 @@ function readRawBody(req) {
 
 const now = () => new Date().toISOString();
 
+async function onBoostPaid(session) {
+  const boostId = session.metadata?.boostId;
+  if (!boostId) return;
+  const { data: boost } = await supabaseAdmin.from('listing_boosts')
+    .update({ status: 'paid', paid_at: now() })
+    .eq('id', boostId).eq('status', 'pending')
+    .select('*').maybeSingle();
+  if (!boost) return; // already handled
+  const { data: listing } = await supabaseAdmin.from('listings')
+    .select('featured_until').eq('id', boost.listing_id).maybeSingle();
+  const start = Math.max(Date.now(), listing?.featured_until ? Date.parse(listing.featured_until) : 0);
+  const until = new Date(start + boost.days * 86400000).toISOString();
+  await supabaseAdmin.from('listings').update({ featured_until: until }).eq('id', boost.listing_id);
+}
+
 async function onCheckoutCompleted(session) {
   if (session.payment_status !== 'paid') return;
+  if (session.metadata?.kind === 'boost') return onBoostPaid(session);
   const orderId = session.metadata?.orderId;
   if (!orderId) return;
 
@@ -99,6 +115,11 @@ async function onCheckoutCompleted(session) {
 }
 
 async function onCheckoutExpired(session) {
+  if (session.metadata?.kind === 'boost') {
+    await supabaseAdmin.from('listing_boosts').update({ status: 'cancelled' })
+      .eq('id', session.metadata.boostId).eq('status', 'pending');
+    return;
+  }
   const orderId = session.metadata?.orderId;
   if (!orderId) return;
   const { data: order } = await supabaseAdmin
