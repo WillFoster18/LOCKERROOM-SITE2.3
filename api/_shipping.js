@@ -197,7 +197,13 @@ async function quoteForListing(listing, country, postal) {
   if (!rate) {
     const msgs = (shipment.messages || []).filter(m => !/doesn't support one or more shipment options|restricted from using this carrier/i.test(m.text || ''));
     console.error('No Shippo rates', JSON.stringify(msgs).slice(0, 3000));
-    throw Object.assign(new Error("We couldn't get a shipping price to that address. Check the postal code and try again."), { userFacing: true });
+    const tooBig = (shipment.messages || []).some(m => /No services are appropriate|parcel criteria|dimension|size/i.test(m.text || ''));
+    const cross = seller.country !== country;
+    throw Object.assign(new Error(
+      cross && tooBig
+        ? `This item is too large to ship to ${country === 'US' ? 'the US' : 'Canada'} through our carriers yet. Use "Ask a Question" and we'll help arrange shipping.`
+        : "We couldn't get a shipping price to that address. Check the postal code and try again."
+    ), { userFacing: true });
   }
   const usd = Math.ceil((await toUsd(rate.amount, rate.currency)) * PACKING_BUFFER);
   return {
