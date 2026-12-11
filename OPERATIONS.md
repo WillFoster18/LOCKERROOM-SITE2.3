@@ -18,6 +18,12 @@ You get an email ("Problem reported"). The seller's payout is frozen (order stat
   `update orders set status = 'shipped', release_at = now() where id = '<order id>';`
   The next daily payout run (14:17 UTC) pays them.
 
+## Buyer questions (support@shoplockerroom.com)
+support@ forwards to Will's Gmail through ImprovMX (improvmx.com). Order emails set Reply-To to support@ too.
+"Ask a Question" on a listing opens an email to support@ with the listing name and link. Forward the
+question to the seller (their email is in Supabase → Authentication → Users, matched by the listing's
+seller_id), then reply to the buyer. This keeps buyers' and sellers' emails private.
+
 ## Shipments and payouts
 Sellers pick a carrier and enter tracking. Every day at 14:17 UTC the payout job:
 1. Checks tracking with the carrier (through Shippo). When it shows **Delivered**, the payout is

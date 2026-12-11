@@ -13,6 +13,7 @@ const { supabaseAdmin } = require('./_lib');
 
 const FROM = process.env.EMAIL_FROM || 'LockerRoom <orders@shoplockerroom.com>';
 const ADMIN = process.env.ADMIN_EMAIL || 'willjsfoster@gmail.com';
+const SUPPORT = 'support@shoplockerroom.com'; // forwards to the team inbox (ImprovMX)
 const SITE = 'https://shoplockerroom.com';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,13 +29,13 @@ async function send(to, subject, bodyHtml) {
     <div style="max-width:560px;margin:0 auto;padding:28px 20px;">
       <div style="font-weight:800;font-size:20px;letter-spacing:.5px;margin-bottom:18px;">LOCKERROOM</div>
       <div style="background:#fff;border-radius:12px;padding:24px;line-height:1.55;font-size:15px;">${bodyHtml}</div>
-      <div style="font-size:12px;color:#6B7280;margin-top:16px;">LockerRoom · <a href="${SITE}" style="color:#6B7280;">shoplockerroom.com</a></div>
+      <div style="font-size:12px;color:#6B7280;margin-top:16px;">LockerRoom · <a href="${SITE}" style="color:#6B7280;">shoplockerroom.com</a> · Questions? Just reply, or email <a href="mailto:${SUPPORT}" style="color:#6B7280;">${SUPPORT}</a></div>
     </div></body></html>`;
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: FROM, to: [to], subject, html }),
+      body: JSON.stringify({ from: FROM, to: [to], reply_to: SUPPORT, subject, html }),
     });
     if (!res.ok) console.error('Email failed', res.status, await res.text());
   } catch (err) {

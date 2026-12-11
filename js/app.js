@@ -696,7 +696,7 @@ async function showDetail(id, opts = {}){
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Shipping not set up for this listing</button>`
           : `${shipChoiceHtml(l)}${protectionHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — ${fmtMoney(totalWithFee(l.price))} + shipping</button>`}
         ${!isSample(l) && !(currentUser && l.sellerId === currentUser.id) ? `<p class="legal-agree" style="margin-top:10px; width:100%;">Used gear, sold by an independent seller. By buying, you agree to the <a href="#" data-view="terms" onclick="event.preventDefault(); switchView('terms')">Terms</a> and <a href="#" onclick="event.preventDefault(); switchView('refunds')">Buyer Protection Policy</a>.</p>` : ''}
-        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="notify('You\'ll be able to message sellers directly very soon.', 'info', 'Coming soon')">Message Seller</button>
+        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="askAboutListing('${l.id}')">Ask a Question</button>
       </div>
     </div>
   `;
@@ -951,6 +951,18 @@ async function removeMyListing(listingId){
     switchView('browse');
     notify('Your listing has been taken down.', 'success', 'Listing removed');
   } catch (e) { notifyError(e.message, "Couldn't remove the listing"); }
+}
+
+// Until in-app messaging exists, questions go to LockerRoom support, which
+// passes them to the seller (keeps everyone's email private).
+function askAboutListing(id){
+  const l = listings.find(x => String(x.id) === String(id));
+  const name = l ? l.name : 'a listing';
+  const url = `${window.location.origin}/l/${id}`;
+  const subject = `Question about: ${name}`;
+  const body = `Hi LockerRoom,\n\nI have a question for the seller of ${name} (${url}):\n\n\n\nThanks!`;
+  window.location.href = `mailto:support@shoplockerroom.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  notify("Your email app should open with the listing filled in. We'll pass your question to the seller and get back to you, usually within a day.", 'info', 'Ask the seller');
 }
 
 async function shareListing(id){
