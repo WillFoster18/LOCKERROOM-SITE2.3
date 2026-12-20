@@ -29,9 +29,9 @@ const Backend = (() => {
 
   // ---------------- Auth ----------------
 
-  async function signUp(email, password) {
+  async function signUp(email, password, metadata) {
     if (!client) throw new Error('Backend not configured yet.');
-    const { data, error } = await client.auth.signUp({ email, password });
+    const { data, error } = await client.auth.signUp({ email, password, options: metadata ? { data: metadata } : undefined });
     if (error) throw error;
     return data;
   }

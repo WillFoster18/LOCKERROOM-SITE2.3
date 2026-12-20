@@ -153,4 +153,30 @@ async function orderProblem(order, reason) {
   ]);
 }
 
-module.exports = { orderPaid, orderShipped, orderDelivered, shipmentAlert, orderReleased, orderProblem, labelFailed };
+// ---- Messaging ----
+async function newMessage(toUserId, { fromName, listingName, preview, conversationId }) {
+  const to = await emailFor(toUserId);
+  const link = `${SITE}/?view=messages&c=${encodeURIComponent(conversationId)}`;
+  await send(to, `New message about ${listingName || 'your gear'}`,
+    `<p><b>${esc(fromName)}</b> sent you a message about <b>${esc(listingName || 'a listing')}</b>:</p>
+     <p style="background:#F3F5F8;padding:12px 14px;border-radius:8px;white-space:pre-wrap;">${esc(preview)}</p>
+     <p style="margin-top:20px;"><a href="${link}" style="background:#1E4FD6;color:#fff;padding:11px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Reply on LockerRoom</a></p>
+     <p style="font-size:13px;color:#6B7280;">Replying to this email won't reach them. For your safety, keep all messages and payments on LockerRoom.</p>`);
+}
+
+async function messageReported(conv, reporterId, reason, transcript) {
+  const rows = transcript.map(m => `<p style="margin:6px 0;"><b>${m.sender_id === conv.buyer_id ? 'Buyer' : 'Seller'}</b> <span style="color:#6B7280;font-size:12px;">${esc(new Date(m.created_at).toISOString().slice(0, 16).replace('T', ' '))}</span><br>${esc(m.body)}</p>`).join('');
+  await send(ADMIN, `Reported conversation: ${conv.listing_name || conv.id}`,
+    `<p>A ${reporterId === conv.buyer_id ? 'buyer' : 'seller'} reported a conversation.</p>
+     <p><b>Reason:</b> ${esc(reason || '(none given)')}</p>
+     <p style="font-size:13px;color:#6B7280;">Conversation ${esc(conv.id)} · buyer ${esc(conv.buyer_id)} · seller ${esc(conv.seller_id)}</p>
+     <div style="background:#F3F5F8;padding:12px 14px;border-radius:8px;">${rows || '(no messages)'}</div>`);
+}
+
+async function filterAbuse(userId, count) {
+  const email = await emailFor(userId);
+  await send(ADMIN, 'Someone keeps trying to share contact info in messages',
+    `<p>User ${esc(userId)} (${esc(email || 'unknown email')}) had ${count} messages blocked by the contact-info filter in the last 24 hours. They may be trying to move a deal off LockerRoom.</p>`);
+}
+
+module.exports = { newMessage, messageReported, filterAbuse, orderPaid, orderShipped, orderDelivered, shipmentAlert, orderReleased, orderProblem, labelFailed };

@@ -1,0 +1,253 @@
+/*
+  In-app messaging between buyers and sellers.
+
+  GET  /api/messages                          → { conversations: [...], unread }
+  GET  /api/messages?conversationId=...       → { conversation, messages } (marks it read)
+  POST /api/messages  body: { action, ... }
+       'start'      { listingId, body }       buyer opens (or reuses) a thread about a listing
+       'startOrder' { orderId }                buyer or seller opens the thread for an order (no message)
+       'send'       { conversationId, body }
+       'report'     { conversationId, reason }
+       'block'      { conversationId }
+       'confirmAge'                            records the user's 18+ confirmation
+
+  Every message passes the contact-info filter (js/contact-filter.js) here on the
+  server; the browser runs the same check only for instant feedback.
+*/
+
+const { supabaseAdmin, requireUser } = require('./_lib');
+const { checkMessage } = require('../js/contact-filter.js');
+const emails = require('./_email');
+
+const MAX_MESSAGES_PER_HOUR = 40;
+const MAX_NEW_THREADS_PER_DAY = 15;
+const FILTER_ALERT_AT = 3;               // blocked attempts in 24h before LockerRoom is emailed
+const EMAIL_QUIET_MINUTES = 30;          // at most one "new message" email per thread per half hour, unless they've read it since
+
+const CONV_FIELDS = 'id, listing_id, listing_name, buyer_id, seller_id, created_at, last_message_at, last_message_preview, last_sender_id, buyer_last_read_at, seller_last_read_at, buyer_notified_at, seller_notified_at';
+
+class HttpError extends Error {
+  constructor(status, message, code) { super(message); this.status = status; this.code = code; }
+}
+
+const role = (conv, userId) => (conv.buyer_id === userId ? 'buyer' : conv.seller_id === userId ? 'seller' : null);
+const otherId = (conv, userId) => (conv.buyer_id === userId ? conv.seller_id : conv.buyer_id);
+
+async function getConversation(id, userId) {
+  if (!id) throw new HttpError(400, 'Missing conversation.');
+  const { data } = await supabaseAdmin.from('conversations').select(CONV_FIELDS).eq('id', id).maybeSingle();
+  if (!data || !role(data, userId)) throw new HttpError(404, 'Conversation not found.');
+  return data;
+}
+
+async function displayNames(ids) {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return {};
+  const { data } = await supabaseAdmin.from('profiles').select('id, display_name').in('id', unique);
+  const out = {};
+  (data || []).forEach(p => { if (p.display_name) out[p.id] = p.display_name; });
+  return out;
+}
+
+async function isBlocked(a, b) {
+  const { data } = await supabaseAdmin.from('user_blocks').select('blocker_id')
+    .or(`and(blocker_id.eq.${a},blocked_id.eq.${b}),and(blocker_id.eq.${b},blocked_id.eq.${a})`).limit(1);
+  return !!(data && data.length);
+}
+
+async function requireAdult(user) {
+  if (user.user_metadata && user.user_metadata.age_confirmed) return;
+  const { data } = await supabaseAdmin.from('profiles').select('age_confirmed_at').eq('id', user.id).maybeSingle();
+  if (data && data.age_confirmed_at) return;
+  throw new HttpError(403, 'Please confirm you are 18 or older to use messages.', 'age');
+}
+
+async function rateLimit(userId) {
+  const since = new Date(Date.now() - 3600e3).toISOString();
+  const { count } = await supabaseAdmin.from('messages').select('id', { count: 'exact', head: true })
+    .eq('sender_id', userId).gte('created_at', since);
+  if ((count || 0) >= MAX_MESSAGES_PER_HOUR) throw new HttpError(429, "You're sending messages very quickly. Take a short break and try again.");
+}
+
+async function filterOrThrow(userId, conversationId, body) {
+  const result = checkMessage(body);
+  if (result.ok) return String(body).trim();
+  if (!['empty', 'length'].includes(result.category)) {
+    await supabaseAdmin.from('message_filter_hits').insert({ sender_id: userId, conversation_id: conversationId || null, category: result.category });
+    const since = new Date(Date.now() - 24 * 3600e3).toISOString();
+    const { count } = await supabaseAdmin.from('message_filter_hits').select('id', { count: 'exact', head: true })
+      .eq('sender_id', userId).gte('created_at', since);
+    if (count === FILTER_ALERT_AT) await emails.filterAbuse(userId, count);
+  }
+  throw new HttpError(422, result.message, 'blocked_content');
+}
+
+async function postMessage(user, conv, body) {
+  const now = new Date().toISOString();
+  const { data: msg, error } = await supabaseAdmin.from('messages')
+    .insert({ conversation_id: conv.id, sender_id: user.id, body }).select('id, sender_id, body, created_at').single();
+  if (error) throw error;
+
+  const mine = role(conv, user.id);
+  const theirs = mine === 'buyer' ? 'seller' : 'buyer';
+  const update = {
+    last_message_at: now,
+    last_message_preview: body.slice(0, 140),
+    last_sender_id: user.id,
+    [`${mine}_last_read_at`]: now,
+  };
+
+  // Email the other person, without flooding them during a quick back-and-forth.
+  const lastRead = conv[`${theirs}_last_read_at`];
+  const lastEmailed = conv[`${theirs}_notified_at`];
+  const quiet = lastEmailed && Date.now() - Date.parse(lastEmailed) < EMAIL_QUIET_MINUTES * 60e3;
+  const readSinceEmail = lastEmailed && lastRead && Date.parse(lastRead) > Date.parse(lastEmailed);
+  if (!lastEmailed || !quiet || readSinceEmail) {
+    update[`${theirs}_notified_at`] = now;
+    const names = await displayNames([user.id]);
+    const fromName = names[user.id] || (mine === 'buyer' ? 'A buyer' : 'The seller');
+    await emails.newMessage(otherId(conv, user.id), { fromName, listingName: conv.listing_name, preview: body.slice(0, 280), conversationId: conv.id });
+  }
+  await supabaseAdmin.from('conversations').update(update).eq('id', conv.id);
+  return msg;
+}
+
+async function listConversations(userId) {
+  const { data } = await supabaseAdmin.from('conversations').select(CONV_FIELDS)
+    .or(`buyer_id.eq.${userId},seller_id.eq.${userId}`)
+    .order('last_message_at', { ascending: false }).limit(100);
+  const convs = (data || []).filter(c => c.last_sender_id); // hide threads with no messages yet
+  const names = await displayNames(convs.map(c => otherId(c, userId)));
+  let unread = 0;
+  const out = convs.map(c => {
+    const r = role(c, userId);
+    const readAt = c[`${r}_last_read_at`];
+    const isUnread = c.last_sender_id !== userId && (!readAt || Date.parse(c.last_message_at) > Date.parse(readAt));
+    if (isUnread) unread++;
+    return {
+      id: c.id, listingId: c.listing_id, listingName: c.listing_name, role: r,
+      otherName: names[otherId(c, userId)] || (r === 'buyer' ? 'Seller' : 'Buyer'),
+      lastMessageAt: c.last_message_at, preview: c.last_message_preview, lastFromMe: c.last_sender_id === userId, unread: isUnread,
+    };
+  });
+  return { conversations: out, unread };
+}
+
+async function openConversation(userId, id) {
+  const conv = await getConversation(id, userId);
+  const { data: messages } = await supabaseAdmin.from('messages').select('id, sender_id, body, created_at')
+    .eq('conversation_id', id).order('created_at', { ascending: true }).limit(500);
+  const r = role(conv, userId);
+  await supabaseAdmin.from('conversations').update({ [`${r}_last_read_at`]: new Date().toISOString() }).eq('id', id);
+  const names = await displayNames([otherId(conv, userId)]);
+  const blocked = await isBlocked(conv.buyer_id, conv.seller_id);
+  const { data: order } = conv.listing_id
+    ? await supabaseAdmin.from('orders').select('id, status').eq('listing_id', conv.listing_id).eq('buyer_id', conv.buyer_id)
+        .in('status', ['paid', 'shipped', 'releasing', 'released', 'problem', 'refunded']).limit(1).maybeSingle()
+    : { data: null };
+  return {
+    conversation: {
+      id: conv.id, listingId: conv.listing_id, listingName: conv.listing_name, role: r,
+      otherName: names[otherId(conv, userId)] || (r === 'buyer' ? 'Seller' : 'Buyer'),
+      blocked, orderStatus: order ? order.status : null,
+    },
+    messages: (messages || []).map(m => ({ id: m.id, mine: m.sender_id === userId, body: m.body, createdAt: m.created_at })),
+  };
+}
+
+async function findOrCreate(listingId, listingName, buyerId, sellerId) {
+  const { data: existing } = await supabaseAdmin.from('conversations').select(CONV_FIELDS)
+    .eq('listing_id', listingId).eq('buyer_id', buyerId).maybeSingle();
+  if (existing) return { conv: existing, created: false };
+  const { data, error } = await supabaseAdmin.from('conversations')
+    .insert({ listing_id: listingId, listing_name: listingName || '', buyer_id: buyerId, seller_id: sellerId })
+    .select(CONV_FIELDS).single();
+  if (error && error.code === '23505') { // created at the same moment by another request
+    const { data: again } = await supabaseAdmin.from('conversations').select(CONV_FIELDS)
+      .eq('listing_id', listingId).eq('buyer_id', buyerId).single();
+    return { conv: again, created: false };
+  }
+  if (error) throw error;
+  return { conv: data, created: true };
+}
+
+module.exports = async (req, res) => {
+  try {
+    const user = await requireUser(req);
+    if (!user) return res.status(401).json({ error: 'Sign in to use messages.' });
+
+    if (req.method === 'GET') {
+      const id = req.query && req.query.conversationId;
+      if (id) return res.status(200).json(await openConversation(user.id, id));
+      return res.status(200).json(await listConversations(user.id));
+    }
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
+
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    const { action } = body;
+
+    if (action === 'confirmAge') {
+      await supabaseAdmin.from('profiles').upsert({ id: user.id, age_confirmed_at: new Date().toISOString() }, { onConflict: 'id' });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'start') {
+      await requireAdult(user);
+      const { data: listing } = await supabaseAdmin.from('listings').select('id, name, seller_id, status').eq('id', body.listingId).maybeSingle();
+      if (!listing || listing.status !== 'active') throw new HttpError(404, 'This listing is no longer available.');
+      if (listing.seller_id === user.id) throw new HttpError(400, "That's your own listing.");
+      if (await isBlocked(user.id, listing.seller_id)) throw new HttpError(403, "You can't message this seller.");
+      await rateLimit(user.id);
+      const clean = await filterOrThrow(user.id, null, body.body);
+      const { data: existing } = await supabaseAdmin.from('conversations').select('id').eq('listing_id', listing.id).eq('buyer_id', user.id).maybeSingle();
+      if (!existing) {
+        const since = new Date(Date.now() - 24 * 3600e3).toISOString();
+        const { count } = await supabaseAdmin.from('conversations').select('id', { count: 'exact', head: true }).eq('buyer_id', user.id).gte('created_at', since);
+        if ((count || 0) >= MAX_NEW_THREADS_PER_DAY) throw new HttpError(429, "You've started a lot of conversations today. Try again tomorrow.");
+      }
+      const { conv } = await findOrCreate(listing.id, listing.name, user.id, listing.seller_id);
+      const message = await postMessage(user, conv, clean);
+      return res.status(200).json({ conversationId: conv.id, message: { id: message.id, mine: true, body: message.body, createdAt: message.created_at } });
+    }
+
+    if (action === 'startOrder') {
+      const { data: order } = await supabaseAdmin.from('orders').select('id, listing_id, listing_name, buyer_id, seller_id, status').eq('id', body.orderId).maybeSingle();
+      if (!order || ![order.buyer_id, order.seller_id].includes(user.id) || !order.listing_id) throw new HttpError(404, 'Order not found.');
+      const { conv } = await findOrCreate(order.listing_id, order.listing_name, order.buyer_id, order.seller_id);
+      return res.status(200).json({ conversationId: conv.id });
+    }
+
+    if (action === 'send') {
+      await requireAdult(user);
+      const conv = await getConversation(body.conversationId, user.id);
+      if (await isBlocked(conv.buyer_id, conv.seller_id)) throw new HttpError(403, "Messages in this conversation are turned off.");
+      await rateLimit(user.id);
+      const clean = await filterOrThrow(user.id, conv.id, body.body);
+      const message = await postMessage(user, conv, clean);
+      return res.status(200).json({ message: { id: message.id, mine: true, body: message.body, createdAt: message.created_at } });
+    }
+
+    if (action === 'report') {
+      const conv = await getConversation(body.conversationId, user.id);
+      const reason = String(body.reason || '').slice(0, 1000);
+      await supabaseAdmin.from('message_reports').insert({ conversation_id: conv.id, reporter_id: user.id, reason });
+      await supabaseAdmin.from('conversations').update({ reported_at: new Date().toISOString() }).eq('id', conv.id);
+      const { data: transcript } = await supabaseAdmin.from('messages').select('sender_id, body, created_at')
+        .eq('conversation_id', conv.id).order('created_at', { ascending: true }).limit(200);
+      await emails.messageReported(conv, user.id, reason, transcript || []);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'block') {
+      const conv = await getConversation(body.conversationId, user.id);
+      await supabaseAdmin.from('user_blocks').upsert({ blocker_id: user.id, blocked_id: otherId(conv, user.id) }, { onConflict: 'blocker_id,blocked_id' });
+      return res.status(200).json({ ok: true });
+    }
+
+    throw new HttpError(400, 'Unknown action.');
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, code: err.code });
+    console.error('messages error', err);
+    return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  }
+};

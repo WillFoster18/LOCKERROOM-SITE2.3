@@ -43,6 +43,7 @@ let currentProfile = null;  // racer profile, from Supabase or localStorage depe
 let pendingProofFile = null; // file staged in the sell form before the listing exists yet
 let pendingViewAfterInit = null;  // e.g. 'orders' after returning from Stripe
 let pendingPayoutsRefresh = false; // Stripe onboarding link expired; make a new one
+let pendingConversationId = null;  // from a "new message" email link
 
 /* ---------------- Boot sequence ---------------- */
 async function init(){
@@ -62,6 +63,7 @@ async function init(){
   updateProfileBadge();
   rerenderAll();
   if (pendingPayoutsRefresh && currentUser) { startPayoutOnboarding(); return; }
+  if (pendingViewAfterInit === 'messages' && !currentUser) { openAuthModal(); notify('Sign in to read and reply to your messages.', 'info', 'Messages'); }
   if (pendingViewAfterInit && currentUser) { switchView(pendingViewAfterInit); return; }
   openListingFromUrl();
 }
@@ -294,7 +296,8 @@ async function handleAuthSubmit(event, mode){
 
   try {
     if (mode === 'signup') {
-      await Backend.signUp(email, password);
+      if (!document.getElementById('auth-age')?.checked) { notify('Tick the box to confirm you are 18 or older. Junior racers can use a parent\'s account.', 'info', 'Age confirmation needed'); return; }
+      await Backend.signUp(email, password, { age_confirmed: true });
       closeAuthModal();
       notify(`We sent a confirmation link to ${email}. Click it, then sign in to get started.`, 'success', 'Check your inbox');
     } else {
@@ -333,6 +336,8 @@ function clearOrdersView(){
 }
 function onSignedInUserChanged(){
   clearOrdersView();
+  clearMessagesView();
+  if (document.getElementById('view-messages')?.classList.contains('active')) { if (currentUser) loadMessagesView(); else switchView('home'); }
   const ordersActive = document.getElementById('view-orders')?.classList.contains('active');
   if (!ordersActive) return;
   if (currentUser) loadOrdersView(); else switchView('home');
@@ -346,6 +351,9 @@ function updateAuthNav(){
   label.parentElement.title = currentUser ? `Signed in as ${currentUser.email}` : '';
   const ordersNav = document.getElementById('orders-nav');
   if (ordersNav) ordersNav.style.display = currentUser ? '' : 'none';
+  const messagesNav = document.getElementById('messages-nav');
+  if (messagesNav) messagesNav.style.display = currentUser ? '' : 'none';
+  refreshUnreadBadge();
 }
 
 /* ---------------- Fit Confidence (live, via FitConfidence engine) ---------------- */
@@ -696,7 +704,7 @@ async function showDetail(id, opts = {}){
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Shipping not set up for this listing</button>`
           : `${shipChoiceHtml(l)}${protectionHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — ${fmtMoney(totalWithFee(l.price))} + shipping</button>`}
         ${!isSample(l) && !(currentUser && l.sellerId === currentUser.id) ? `<p class="legal-agree" style="margin-top:10px; width:100%;">Used gear, sold by an independent seller. By buying, you agree to the <a href="#" data-view="terms" onclick="event.preventDefault(); switchView('terms')">Terms</a> and <a href="#" onclick="event.preventDefault(); switchView('refunds')">Buyer Protection Policy</a>.</p>` : ''}
-        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="askAboutListing('${l.id}')">Ask a Question</button>
+        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="askAboutListing('${l.id}')">Message Seller</button>
       </div>
     </div>
   `;
@@ -774,6 +782,7 @@ function checkCheckoutRedirect(){
   if (promoted === 'success') setTimeout(() => notify('Your listing now shows first in Browse with a ★ Featured badge. It can take a few seconds to appear.', 'success', "You're featured!"), 400);
   if (promoted === 'cancel') setTimeout(() => notify('No payment was made. You can feature your listing any time from its page.', 'info', 'Promotion cancelled'), 400);
   if (params.get('view') === 'orders') pendingViewAfterInit = 'orders';
+  if (params.get('view') === 'messages') { pendingViewAfterInit = 'messages'; pendingConversationId = params.get('c'); params.delete('c'); }
   const payouts = params.get('payouts');
   if (payouts === 'return') {
     pendingViewAfterInit = 'orders';
@@ -953,16 +962,18 @@ async function removeMyListing(listingId){
   } catch (e) { notifyError(e.message, "Couldn't remove the listing"); }
 }
 
-// Until in-app messaging exists, questions go to LockerRoom support, which
-// passes them to the seller (keeps everyone's email private).
-function askAboutListing(id){
+// "Message Seller" on a listing: write the first message in a small dialog.
+async function askAboutListing(id){
   const l = listings.find(x => String(x.id) === String(id));
-  const name = l ? l.name : 'a listing';
-  const url = `${window.location.origin}/l/${id}`;
-  const subject = `Question about: ${name}`;
-  const body = `Hi LockerRoom,\n\nI have a question for the seller of ${name} (${url}):\n\n\n\nThanks!`;
-  window.location.href = `mailto:support@shoplockerroom.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  notify("Your email app should open with the listing filled in. We'll pass your question to the seller and get back to you, usually within a day.", 'info', 'Ask the seller');
+  if (!currentUser) { openAuthModal(); notify('Sign in or create a free account to message the seller.', 'info', 'Message the seller'); return; }
+  const text = await composeMessageDialog(l);
+  if (text === null) return;
+  try {
+    const { conversationId } = await sendWithAgeCheck({ action: 'start', listingId: id, body: text });
+    pendingConversationId = conversationId;
+    switchView('messages');
+    notify("We'll email you when the seller replies.", 'success', 'Message sent');
+  } catch (e) { notifyError(e.message, "Couldn't send your message"); }
 }
 
 async function shareListing(id){
@@ -1203,6 +1214,7 @@ function renderPurchase(o){
         ${o.buyer_protection === false ? `<div>No Buyer Protection on this order.</div>` : ''}
         ${tracking(o)}${hold}
         ${o.problem_note ? `<div><b>Problem:</b> ${esc(o.problem_note)}</div>` : ''}
+        <div><button class="link-btn" onclick="messageAboutOrder('${o.id}')">Message the seller</button></div>
       </div>
     </div>${actions}</div>`;
 }
@@ -1232,6 +1244,7 @@ function renderSale(o){
         ${o.status === 'paid' || o.status === 'shipped' ? shipTo(o) : ''}
         ${tracking(o)}${payout}${hold}
         ${o.problem_note ? `<div><b>Problem:</b> ${esc(o.problem_note)}. LockerRoom will be in touch.</div>` : ''}
+        <div><button class="link-btn" onclick="messageAboutOrder('${o.id}')">Message the buyer</button></div>
       </div>
     </div>${actions}</div>`;
 }
@@ -1280,6 +1293,254 @@ function markShipped(orderId){
   orderAction(orderId, 'ship', { carrier, trackingNumber });
 }
 
+/* ---------------- Messages ---------------- */
+let activeConversationId = null;
+let threadPollTimer = null;
+let unreadPollTimer = null;
+
+async function msgApi(path, options = {}){
+  const token = await Backend.getAccessToken();
+  const res = await fetch(path, { ...options, headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const err = new Error(data.error || 'Request failed.'); err.code = data.code; throw err; }
+  return data;
+}
+
+// Sends a POST to /api/messages; if the account hasn't confirmed 18+, asks once and retries.
+async function sendWithAgeCheck(payload){
+  try {
+    return await msgApi('/api/messages', { method: 'POST', body: JSON.stringify(payload) });
+  } catch (e) {
+    if (e.code !== 'age') throw e;
+    const ok = await askConfirm('Are you 18 or older?', "LockerRoom accounts are for adults. Junior racers can buy and sell through a parent's account.", { confirmText: "Yes, I'm 18+" });
+    if (!ok) throw new Error('Messages are only available to account holders who are 18 or older.');
+    await msgApi('/api/messages', { method: 'POST', body: JSON.stringify({ action: 'confirmAge' }) });
+    return await msgApi('/api/messages', { method: 'POST', body: JSON.stringify(payload) });
+  }
+}
+
+// Live warning under a message box, using the same rules the server enforces.
+function attachFilterHint(textarea, hintEl, sendBtn){
+  const update = () => {
+    const v = textarea.value;
+    const r = v.trim() ? ContactFilter.checkMessage(v) : { ok: true };
+    hintEl.textContent = r.ok ? '' : r.message;
+    hintEl.hidden = r.ok;
+    if (sendBtn) sendBtn.disabled = !v.trim() || !r.ok;
+  };
+  textarea.addEventListener('input', update);
+  update();
+  return update;
+}
+
+function composeMessageDialog(l){
+  return new Promise(resolve => {
+    const wrap = document.createElement('div');
+    wrap.className = 'ui-dialog-backdrop';
+    wrap.innerHTML = `<div class="ui-dialog msg-compose" role="dialog" aria-modal="true">
+      <h3>Message the seller</h3>
+      <p>${l ? `About <b>${esc(l.name)}</b>. ` : ''}Ask about condition, race days, fit or shipping.</p>
+      <textarea class="ui-dialog-input" rows="4" maxlength="1000" placeholder="Hi! How many race days are on these, and any base damage?"></textarea>
+      <div class="msg-hint" hidden></div>
+      <p class="msg-fineprint">Phone numbers, emails, social media, addresses and outside payments can't be shared. Pay through LockerRoom so Buyer Protection covers you.</p>
+      <div class="ui-dialog-actions">
+        <button class="btn btn-ghost ui-cancel" type="button">Cancel</button>
+        <button class="btn btn-primary ui-ok" type="button" disabled>Send</button>
+      </div>
+    </div>`;
+    document.body.appendChild(wrap);
+    const ta = wrap.querySelector('textarea');
+    const ok = wrap.querySelector('.ui-ok');
+    attachFilterHint(ta, wrap.querySelector('.msg-hint'), ok);
+    const done = (v) => { wrap.remove(); resolve(v); };
+    ok.onclick = () => done(ta.value.trim());
+    wrap.querySelector('.ui-cancel').onclick = () => done(null);
+    wrap.addEventListener('click', e => { if (e.target === wrap) done(null); });
+    setTimeout(() => ta.focus(), 30);
+  });
+}
+
+function clearMessagesView(){
+  activeConversationId = null;
+  stopThreadPolling();
+  const list = document.getElementById('msg-list');
+  const thread = document.getElementById('msg-thread');
+  if (list) list.innerHTML = '<p class="muted">Loading…</p>';
+  if (thread) thread.innerHTML = emptyThreadHtml();
+  document.getElementById('msg-layout')?.classList.remove('thread-open');
+  if (!currentUser) setUnreadBadge(0);
+}
+const emptyThreadHtml = () => `<div class="msg-empty"><p>Pick a conversation, or tap <b>Message Seller</b> on any listing to ask a question.</p></div>`;
+
+function timeAgo(iso){
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`;
+  return fmtDate(iso);
+}
+
+async function loadMessagesView(){
+  if (!currentUser) { openAuthModal(); return; }
+  const requestedFor = currentUser.id;
+  let data;
+  try { data = await msgApi('/api/messages'); }
+  catch (e) { document.getElementById('msg-list').innerHTML = `<p class="muted">Couldn't load messages. Try again in a moment.</p>`; return; }
+  if (!currentUser || currentUser.id !== requestedFor) return;
+  renderConversationList(data.conversations);
+  setUnreadBadge(data.unread);
+  const target = pendingConversationId || (activeConversationId && data.conversations.some(c => c.id === activeConversationId) ? activeConversationId : null);
+  pendingConversationId = null;
+  if (target) openThread(target);
+  else if (data.conversations.length && window.innerWidth > 760) openThread(data.conversations[0].id);
+}
+
+function renderConversationList(convs){
+  const el = document.getElementById('msg-list');
+  if (!convs.length) { el.innerHTML = `<div class="msg-list-empty"><p>No messages yet.</p><button class="btn btn-dark" onclick="switchView('browse')">Browse gear</button></div>`; return; }
+  el.innerHTML = convs.map(c => `<button class="msg-conv${c.id === activeConversationId ? ' active' : ''}${c.unread ? ' unread' : ''}" data-id="${esc(c.id)}" onclick="openThread('${esc(c.id)}')">
+      <div class="msg-conv-top"><b>${esc(c.otherName)}</b><span>${esc(timeAgo(c.lastMessageAt))}</span></div>
+      <div class="msg-conv-listing">${esc(c.listingName)} · ${c.role === 'buyer' ? 'Buying' : 'Selling'}</div>
+      <div class="msg-conv-preview">${c.lastFromMe ? 'You: ' : ''}${esc(c.preview)}</div>
+    </button>`).join('');
+}
+
+async function openThread(id, opts = {}){
+  activeConversationId = id;
+  document.querySelectorAll('.msg-conv').forEach(b => b.classList.toggle('active', b.dataset.id === id));
+  document.querySelector(`.msg-conv[data-id="${CSS.escape(id)}"]`)?.classList.remove('unread');
+  document.getElementById('msg-layout').classList.add('thread-open');
+  const thread = document.getElementById('msg-thread');
+  if (!opts.silent) thread.innerHTML = '<p class="muted" style="padding:20px;">Loading…</p>';
+  let data;
+  try { data = await msgApi(`/api/messages?conversationId=${encodeURIComponent(id)}`); }
+  catch (e) { if (!opts.silent) thread.innerHTML = `<div class="msg-empty"><p>${esc(e.message)}</p></div>`; return; }
+  if (activeConversationId !== id) return;
+  renderThread(data, opts.silent);
+  refreshUnreadBadge();
+  startThreadPolling();
+}
+
+function renderThread({ conversation: c, messages }, silent){
+  const thread = document.getElementById('msg-thread');
+  const listingLink = c.listingId && listings.some(x => String(x.id) === String(c.listingId))
+    ? `<button class="link-btn" onclick="showDetail('${esc(c.listingId)}')">View listing</button>` : '';
+  const orderNote = c.orderStatus ? `<button class="link-btn" onclick="switchView('orders')">View order</button>` : '';
+  const bubbles = messages.map(m => `<div class="msg-bubble ${m.mine ? 'mine' : 'theirs'}"><div>${esc(m.body)}</div><time>${esc(timeAgo(m.createdAt))}</time></div>`).join('')
+    || `<p class="muted" style="text-align:center;">No messages yet. Say hi!</p>`;
+
+  if (silent && thread.querySelector('.msg-bubbles')) {
+    const box = thread.querySelector('.msg-bubbles');
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.innerHTML = bubbles;
+    if (atBottom) box.scrollTop = box.scrollHeight;
+    return;
+  }
+
+  thread.innerHTML = `
+    <div class="msg-thread-head">
+      <button class="msg-back" onclick="closeThreadMobile()" aria-label="Back to conversations">←</button>
+      <div class="msg-thread-title"><b>${esc(c.otherName)}</b><span>${esc(c.listingName)} · ${c.role === 'buyer' ? 'You are buying' : 'You are selling'}</span></div>
+      <div class="msg-thread-actions">${listingLink}${orderNote}
+        <button class="link-btn" onclick="reportConversation('${esc(c.id)}')">Report</button>
+        ${c.blocked ? '' : `<button class="link-btn danger" onclick="blockConversation('${esc(c.id)}')">Block</button>`}
+      </div>
+    </div>
+    <div class="msg-bubbles">${bubbles}</div>
+    ${c.blocked
+      ? `<div class="msg-blocked">Messages in this conversation are turned off.</div>`
+      : `<form class="msg-composer" onsubmit="event.preventDefault(); sendInThread('${esc(c.id)}')">
+          <div class="msg-hint" hidden></div>
+          <div class="msg-composer-row">
+            <textarea id="msg-input" rows="1" maxlength="1000" placeholder="Write a message…"></textarea>
+            <button class="btn btn-primary" id="msg-send" type="submit" disabled>Send</button>
+          </div>
+        </form>`}`;
+  const box = thread.querySelector('.msg-bubbles');
+  box.scrollTop = box.scrollHeight;
+  const ta = document.getElementById('msg-input');
+  if (ta) {
+    attachFilterHint(ta, thread.querySelector('.msg-hint'), document.getElementById('msg-send'));
+    ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; });
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!document.getElementById('msg-send').disabled) sendInThread(c.id); } });
+  }
+}
+
+async function sendInThread(id){
+  const ta = document.getElementById('msg-input');
+  const btn = document.getElementById('msg-send');
+  const text = ta.value.trim();
+  if (!text) return;
+  btn.disabled = true;
+  try {
+    await sendWithAgeCheck({ action: 'send', conversationId: id, body: text });
+    ta.value = ''; ta.style.height = 'auto';
+    ta.dispatchEvent(new Event('input'));
+    await openThread(id, { silent: true });
+    const box = document.querySelector('.msg-bubbles'); if (box) box.scrollTop = box.scrollHeight;
+    msgApi('/api/messages').then(d => renderConversationList(d.conversations)).catch(() => {});
+  } catch (e) {
+    notifyError(e.message, "Couldn't send");
+    btn.disabled = false;
+  }
+}
+
+function closeThreadMobile(){
+  activeConversationId = null;
+  stopThreadPolling();
+  document.getElementById('msg-layout').classList.remove('thread-open');
+  document.getElementById('msg-thread').innerHTML = emptyThreadHtml();
+  loadMessagesView();
+}
+
+async function reportConversation(id){
+  const reason = await askInput('Report this conversation', "Tell us what's wrong. LockerRoom will review the messages.", { multiline: true, confirmText: 'Send report', placeholder: 'e.g. asked me to pay outside LockerRoom' });
+  if (reason === null) return;
+  try {
+    await msgApi('/api/messages', { method: 'POST', body: JSON.stringify({ action: 'report', conversationId: id, reason }) });
+    notify("Thanks for flagging it. We'll take a look, usually within a day.", 'success', 'Report sent');
+  } catch (e) { notifyError(e.message, "Couldn't send the report"); }
+}
+
+async function blockConversation(id){
+  if (!(await askConfirm('Block this person?', "Neither of you will be able to send messages in this conversation. Any order between you still goes ahead as normal.", { confirmText: 'Block' }))) return;
+  try {
+    await msgApi('/api/messages', { method: 'POST', body: JSON.stringify({ action: 'block', conversationId: id }) });
+    await openThread(id);
+    notify("They can't message you any more.", 'success', 'Blocked');
+  } catch (e) { notifyError(e.message, "Couldn't block"); }
+}
+
+async function messageAboutOrder(orderId){
+  try {
+    const { conversationId } = await msgApi('/api/messages', { method: 'POST', body: JSON.stringify({ action: 'startOrder', orderId }) });
+    pendingConversationId = conversationId;
+    switchView('messages');
+  } catch (e) { notifyError(e.message, "Couldn't open messages"); }
+}
+
+function startThreadPolling(){
+  stopThreadPolling();
+  threadPollTimer = setInterval(() => {
+    if (document.hidden || !activeConversationId) return;
+    openThread(activeConversationId, { silent: true });
+  }, 8000);
+}
+function stopThreadPolling(){ if (threadPollTimer) { clearInterval(threadPollTimer); threadPollTimer = null; } }
+
+function setUnreadBadge(n){
+  const b = document.getElementById('messages-badge');
+  if (!b) return;
+  b.hidden = !n;
+  b.textContent = n > 9 ? '9+' : String(n || '');
+}
+async function refreshUnreadBadge(){
+  if (!currentUser || !Backend.isConfigured) { setUnreadBadge(0); return; }
+  try { const d = await msgApi('/api/messages'); setUnreadBadge(d.unread); } catch (e) { /* quiet */ }
+  if (!unreadPollTimer) unreadPollTimer = setInterval(() => { if (!document.hidden && currentUser) refreshUnreadBadge(); }, 60000);
+}
+
 /* ---------------- Mobile menu ---------------- */
 function toggleMobileMenu(force){
   const header = document.querySelector('header.site');
@@ -1308,6 +1569,7 @@ function switchView(name, opts = {}){
   });
   window.scrollTo({top:0, behavior:'instant'});
   if (name === 'orders') loadOrdersView();
+  if (name === 'messages') loadMessagesView(); else stopThreadPolling();
   if (name === 'sell') updateSellFeeRate();
 }
 

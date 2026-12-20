@@ -52,3 +52,14 @@ buyer in Stripe or release by hand with the SQL above.
 
 ## Database changes
 SQL migrations live in `supabase/migrations/`, applied in number order.
+
+
+## Messages between buyers and sellers
+
+- Buyers tap **Message Seller** on a listing; either side can open the thread from **My Orders**. Everyone gets an email ("Reply on LockerRoom") when they have a new message, at most one per thread every 30 minutes unless they've read it since.
+- **Contact info is blocked.** Phone numbers (including spelled-out digits), emails, social handles/apps, links, addresses/postal codes, long card/ID numbers and outside payments (e-transfer, PayPal, Venmo, cash, ...) are refused before they're saved. The rules live in `js/contact-filter.js` and run on the server in `api/messages.js`. Only the category of a blocked message is stored (`message_filter_hits`), never the text.
+- **You're emailed** when someone has 3 blocked messages in 24 hours (likely trying to take a deal off LockerRoom), and when anyone reports a conversation (the email includes the transcript).
+- Users can **block** each other; that stops messages in the thread but doesn't affect orders.
+- Limits: 40 messages per hour and 15 new conversations per day per account.
+- Accounts must be 18+: new sign-ups tick a box; older accounts are asked once when they first send a message.
+- To read any conversation as admin: Supabase → Table editor → `conversations` / `messages`.
