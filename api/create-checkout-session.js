@@ -1,5 +1,5 @@
 /*
-  POST /api/create-checkout-session   body: { listingId, shipTo: 'CA' | 'US', postal }
+  POST /api/create-checkout-session   body: { listingId, shipTo: 'CA' | 'US' | 'PICKUP', postal }
 
   Runs on the server (Vercel). The Stripe secret key only lives here, as an
   environment variable.
@@ -16,8 +16,9 @@
 
 const {
   stripe, supabaseAdmin, FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM,
-  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, isVerifiedTeamSeller, buyerFeeFor, cancelPendingCheckout,
+  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, isVerifiedTeamSeller, buyerFeeFor, cancelPendingCheckout, PICKUP_ENABLED,
 } = require('./_lib');
+const crypto = require('crypto');
 const shippingLib = require('./_shipping');
 
 const CHECKOUT_MINUTES = 30; // Stripe's minimum session lifetime
@@ -35,7 +36,8 @@ module.exports = async (req, res) => {
     const protectedOrder = true; // Buyer Protection is a standard fee on every order
     if (!listingId) return res.status(400).json({ error: 'Missing listingId.' });
     const country = String(shipTo || '').toUpperCase();
-    if (!['CA', 'US'].includes(country)) return res.status(400).json({ error: 'Choose where the item is shipping to.' });
+    const pickup = PICKUP_ENABLED && country === 'PICKUP';
+    if (!pickup && !['CA', 'US'].includes(country)) return res.status(400).json({ error: 'Choose where the item is shipping to.' });
 
     // A buyer has one checkout open at a time. Starting a new one closes the
     // last, so coming back to the same item (or picking another) always works
@@ -61,7 +63,10 @@ module.exports = async (req, res) => {
     // Shipping is paid by the buyer: a live carrier rate (Shippo) for listings
     // with a box size, otherwise the seller's fixed price for that country.
     let shipping, shipQuote = null;
-    if (listing.parcel) {
+    if (pickup) {
+      if (!listing.pickup) return res.status(400).json({ error: "This seller doesn't offer local pickup." });
+      shipping = 0;
+    } else if (listing.parcel) {
       try {
         shipQuote = await shippingLib.quoteForListing(listing, country, postal);
       } catch (err) {
@@ -106,7 +111,9 @@ module.exports = async (req, res) => {
         shipping_amount: shipping,
         buyer_protection: protectedOrder,
         buyer_fee: protectedOrder ? buyerFeeFor(price) : 0,
-        ship_country: country,
+        ship_country: pickup ? null : country,
+        fulfillment: pickup ? 'pickup' : 'ship',
+        pickup_code: pickup ? String(crypto.randomInt(0, 1000000)).padStart(6, '0') : null,
         ship_quote: shipQuote,
         currency: 'usd',
         fee_rate: feeRate,
@@ -124,7 +131,7 @@ module.exports = async (req, res) => {
           currency: 'usd',
           product_data: {
             name: (String(listing.name || '').trim() || `${listing.category || 'Gear'} on LockerRoom`).slice(0, 250),
-            description: String(listing.meta || '').trim() || undefined,
+            description: [String(listing.meta || '').trim(), pickup ? `Local pickup near ${listing.ship_from_region || 'the seller'}` : ''].filter(Boolean).join(' · ') || undefined,
           },
           unit_amount: Math.round(price * 100),
         },
@@ -134,14 +141,14 @@ module.exports = async (req, res) => {
           currency: 'usd',
           product_data: {
             name: 'LockerRoom Buyer Protection',
-            description: 'Payment held until it arrives as described, with help from LockerRoom if it doesn\'t.',
+            description: pickup ? 'Payment held until you check the gear in person and hand over your pickup code.' : 'Payment held until it arrives as described, with help from LockerRoom if it doesn\'t.',
           },
           unit_amount: Math.round(buyerFeeFor(price) * 100),
         },
         quantity: 1,
       }] : [])],
       customer_email: buyer.email,
-      shipping_address_collection: { allowed_countries: [country] },
+      ...(pickup ? {} : { shipping_address_collection: { allowed_countries: [country] },
       phone_number_collection: { enabled: true }, // carriers need a phone for delivery and customs
       shipping_options: [{
         shipping_rate_data: {
@@ -151,7 +158,7 @@ module.exports = async (req, res) => {
             : shipping > 0 ? `Shipping to ${country === 'CA' ? 'Canada' : 'the US'} (set by seller)` : 'Free shipping',
           fixed_amount: { amount: Math.round(shipping * 100), currency: 'usd' },
         },
-      }],
+      }] }),
       payment_intent_data: {
         metadata: { orderId: order.id, listingId: listing.id },
       },

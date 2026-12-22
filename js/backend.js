@@ -119,7 +119,7 @@ const Backend = (() => {
   async function saveShipFrom(userId, addr) {
     if (!client) throw new Error('Backend not configured yet.');
     const { error } = await client.from('seller_ship_from')
-      .upsert({ user_id: userId, ...addr, updated_at: new Date().toISOString() });
+      .upsert({ user_id: userId, name: null, street1: null, street2: null, phone: null, ...addr, updated_at: new Date().toISOString() });
     if (error) throw error;
   }
 

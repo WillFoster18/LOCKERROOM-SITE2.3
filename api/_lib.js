@@ -45,6 +45,10 @@ const AUTO_RELEASE_DAYS_AFTER_SHIPPING = 10;
 
 const SELLER_COUNTRIES = ['US', 'CA'];
 
+// Local pickup. Turn on here AND in js/config.js once the Terms cover it.
+const PICKUP_ENABLED = process.env.PICKUP_TEST === '1' || false;
+const PICKUP_MAX_ATTEMPTS = 8; // wrong codes before LockerRoom has to step in
+
 async function requireUser(req) {
   const token = (req.headers.authorization || '').replace('Bearer ', '');
   if (!token) return null;
@@ -214,7 +218,7 @@ async function cancelPendingCheckout(order) {
 }
 
 module.exports = {
-  cancelPendingCheckout,
+  cancelPendingCheckout, PICKUP_ENABLED, PICKUP_MAX_ATTEMPTS,
   stripe, supabaseAdmin,
   RELEASE_DAYS_AFTER_DELIVERY, RELEASE_DAYS_AFTER_DELIVERY_NEW_SELLER, NEW_SELLER_SALES,
   FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM, BUYER_FEE, buyerFeeFor, BOOST_OPTIONS, AUTO_RELEASE_DAYS_AFTER_SHIPPING, SELLER_COUNTRIES,

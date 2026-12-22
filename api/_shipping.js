@@ -56,6 +56,12 @@ function cleanParcel(p) {
   };
 }
 
+// For prices, only the city, province/state and postal code matter. The rest are
+// placeholders: sellers aren't asked for a street or phone when they list.
+function quoteFromAddress(a) {
+  return { name: 'LockerRoom Seller', street1: '1 Main St', city: a.city, state: a.state, zip: a.zip, country: a.country };
+}
+
 function fromAddress(a, email) {
   return {
     name: a.name, street1: a.street1, street2: a.street2 || undefined,
@@ -187,10 +193,10 @@ async function quoteForListing(listing, country, postal) {
 
   const crossBorder = seller.country !== country;
   const shipment = await shippo('/shipments/', {
-    address_from: fromAddress(seller),
+    address_from: quoteFromAddress(seller),
     address_to: await quoteToAddress(country, zip),
     parcels: [cleanParcel(listing.parcel)],
-    customs_declaration: crossBorder ? customsFor(listing, seller, listing.price) : undefined,
+    customs_declaration: crossBorder ? customsFor(listing, { ...seller, name: 'LockerRoom Seller' }, listing.price) : undefined,
     async: false,
   });
   const rate = await pickRate(shipment.rates);
@@ -223,7 +229,7 @@ async function quoteForListing(listing, country, postal) {
 /** Buy the label after payment. Returns { labelUrl, trackingNumber, carrier, transactionId }. */
 async function buyLabel(order, listing, buyerEmail) {
   const seller = await getSellerAddress(order.seller_id);
-  if (!seller) throw new Error('Seller has no ship-from address.');
+  if (!seller || !seller.street1 || !seller.phone) throw new Error('Seller has no full ship-from address.');
   const s = order.shipping || {};
   const a = s.address || {};
   const country = a.country;

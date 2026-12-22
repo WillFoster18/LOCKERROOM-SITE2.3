@@ -69,6 +69,18 @@ module.exports = async (req, res) => {
   let reminded = 0;
   for (const o of unshipped || []) {
     const age = Date.now() - Date.parse(o.created_at);
+    if (o.fulfillment === 'pickup') {
+      const now = new Date().toISOString();
+      if (age > 14 * DAY && !o.ship_alerted_at) {
+        await supabaseAdmin.from('orders').update({ ship_alerted_at: now }).eq('id', o.id);
+        await emails.notPickedUpAlert(o).catch(() => {});
+      } else if (age > 7 * DAY && !o.ship_reminded_at) {
+        await supabaseAdmin.from('orders').update({ ship_reminded_at: now }).eq('id', o.id);
+        await emails.pickupReminder(o).catch(() => {});
+        reminded++;
+      }
+      continue;
+    }
     const stamp = new Date().toISOString();
     if (age > 6 * DAY && !o.ship_alerted_at) {
       await supabaseAdmin.from('orders').update({ ship_alerted_at: stamp }).eq('id', o.id);

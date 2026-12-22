@@ -64,11 +64,11 @@ const FitConfidence = (() => {
     return profileDiscipline === listingDiscipline ? 100 : 62;
   }
 
-  // Wear/freshness score from races-used, not vague "condition" labels.
-  // 0 races = 100. Score decays roughly 1.1 points per race, floors at 45.
-  function freshnessScore(racesUsed) {
-    if (racesUsed == null) return null;
-    return clamp(Math.round(100 - racesUsed * 1.1), 45, 100);
+  // Wear/freshness score from seasons used, not vague "condition" labels.
+  // Never used = 100. Drops 14 points per season, floors at 45 (4+ seasons).
+  function freshnessScore(seasonsUsed) {
+    if (seasonsUsed == null) return null;
+    return clamp(Math.round(100 - seasonsUsed * 14), 45, 100);
   }
 
   /**
@@ -101,7 +101,7 @@ const FitConfidence = (() => {
       if (discipline != null) breakdown.push(['Discipline match', discipline]);
     }
 
-    const freshness = freshnessScore(listing.racesUsed);
+    const freshness = freshnessScore(listing.seasonsUsed);
     if (freshness != null) breakdown.push(['Gear freshness', freshness]);
 
     // If the buyer hasn't filled out enough of their profile to score against,

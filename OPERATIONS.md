@@ -72,3 +72,17 @@ SQL migrations live in `supabase/migrations/`, applied in number order.
 - Limits: 40 messages per hour and 15 new conversations per day per account.
 - Accounts must be 18+: new sign-ups tick a box; older accounts are asked once when they first send a message.
 - To read any conversation as admin: Supabase → Table editor → `conversations` / `messages`.
+
+## Shipping prices
+Sellers give only a city, province/state and postal code. The buyer's shipping price is estimated from that and a
+typical box for the category (`PARCEL_PRESETS` in js/app.js; skis and poles use the listed length plus 12 cm).
+Sellers keep any difference and cover any shortfall.
+
+## Local pickup
+Turned on with `PICKUP_ENABLED` in **both** `js/config.js` and `api/_lib.js`.
+- The buyer pays as usual (no shipping) and gets a 6-digit code. In person, they check the gear and give the seller the
+  code; the seller enters it in My Orders. The payout then waits the normal hold (3 days, 7 for a seller's first two sales).
+- Only the buyer can see the code (`orders.pickup_code`). The site won't let it be sent in a message.
+- 8 wrong codes locks it. To unlock after checking with both people: `update orders set pickup_attempts = 0 where id = '<order id>';`
+- Reminders go to both at 7 days; you're emailed at 14 days if it still hasn't been collected.
+- Buyer says they never gave the code: `update orders set status = 'problem' where id = '<order id>';` stops the payout.

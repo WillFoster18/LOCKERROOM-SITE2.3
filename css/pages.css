@@ -380,3 +380,11 @@ nav.links{flex-wrap:nowrap;}
 .order-meta a{color:var(--gate-red); font-weight:600;}
 .modal-box label.auth-age{display:flex; gap:10px; align-items:flex-start; font-family:var(--body); font-size:13px; font-weight:400; letter-spacing:0; text-transform:none; color:var(--graphite); line-height:1.5;}
 .modal-box .auth-age input[type="checkbox"]{flex:none; margin-top:2px;}
+
+/* ---------------- Local pickup ---------------- */
+.ship-fields [hidden], .ship-fields .ship-to-checks label[hidden], .quote-row[hidden], .pickup-note[hidden]{display:none !important;}
+.pickup-note{background:var(--course-yellow); border-radius:10px; padding:12px 14px; font-size:13.5px; line-height:1.5; color:var(--navy); margin-bottom:10px;}
+.pickup-code-box{background:var(--snow); border:1px solid var(--frost); border-radius:10px; padding:14px 16px; margin:10px 0; max-width:440px; color:var(--graphite);}
+.pickup-code-box span{display:block; font-family:var(--mono); font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--frost-dark);}
+.pickup-code-box b{display:block; font-family:var(--mono); font-size:28px; letter-spacing:6px; color:var(--navy); margin:2px 0 6px;}
+.pickup-code-box p{font-size:13px; line-height:1.5; margin:0;}

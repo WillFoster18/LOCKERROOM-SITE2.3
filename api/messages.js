@@ -75,8 +75,16 @@ async function rateLimit(userId) {
   if ((count || 0) >= MAX_MESSAGES_PER_HOUR) throw new HttpError(429, "You're sending messages very quickly. Take a short break and try again.");
 }
 
-async function filterOrThrow(userId, conversationId, body) {
-  const result = checkMessage(body);
+// A paid pickup order between these two people: they need to agree where to meet.
+async function pickupOrder(conv) {
+  if (!conv || !conv.listing_id) return null;
+  const { data } = await supabaseAdmin.from('orders').select('id, pickup_code').eq('listing_id', conv.listing_id)
+    .eq('buyer_id', conv.buyer_id).eq('fulfillment', 'pickup').in('status', ['paid', 'problem']).limit(1);
+  return (data && data[0]) || null;
+}
+
+async function filterOrThrow(userId, conversationId, body, opts) {
+  const result = checkMessage(body, opts);
   if (result.ok) return String(body).trim();
   if (!['empty', 'length'].includes(result.category)) {
     await supabaseAdmin.from('message_filter_hits').insert({ sender_id: userId, conversation_id: conversationId || null, category: result.category });
@@ -155,7 +163,7 @@ async function openConversation(userId, id) {
     conversation: {
       id: conv.id, listingId: conv.listing_id, listingName: conv.listing_name, role: r,
       otherName: names[otherId(conv, userId)] || (r === 'buyer' ? 'Seller' : 'Buyer'),
-      blocked, orderStatus: order ? order.status : null,
+      blocked, orderStatus: order ? order.status : null, allowMeeting: !!(await pickupOrder(conv)),
     },
     messages: (messages || []).map(m => ({ id: m.id, mine: m.sender_id === userId, body: m.body, createdAt: m.created_at })),
   };
@@ -230,7 +238,11 @@ module.exports = async (req, res) => {
       const conv = await getConversation(body.conversationId, user.id);
       if (await isBlocked(conv.buyer_id, conv.seller_id)) throw new HttpError(403, "Messages in this conversation are turned off.");
       await rateLimit(user.id);
-      const clean = await filterOrThrow(user.id, conv.id, body.body);
+      const pickup = await pickupOrder(conv);
+      if (pickup && pickup.pickup_code && String(body.body || '').replace(/[^0-9]/g, '').includes(pickup.pickup_code)) {
+        throw new HttpError(422, "Don't send the pickup code in a message. The buyer gives it in person, after checking the gear.", 'blocked_content');
+      }
+      const clean = await filterOrThrow(user.id, conv.id, body.body, { allowMeeting: !!pickup });
       const message = await postMessage(user, conv, clean);
       return res.status(200).json({ message: { id: message.id, mine: true, body: message.body, createdAt: message.created_at } });
     }

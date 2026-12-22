@@ -63,7 +63,63 @@ function boxText(order) {
   return p ? `${p.length} × ${p.width} × ${p.height} cm, ${p.weight} kg` : 'the size you listed';
 }
 
+// ---- Local pickup ----
+const PICKUP_SAFETY = 'Meet somewhere public, like a ski lodge or a race venue. If a junior racer is involved, a parent should be there.';
+const messagesButton = (label) => `<p style="margin-top:20px;"><a href="${SITE}/?view=orders" style="background:#1E4FD6;color:#fff;padding:11px 18px;border-radius:8px;text-decoration:none;font-weight:600;">${label}</a></p>`;
+
+async function pickupPaid(order) {
+  const sellerEmail = await emailFor(order.seller_id);
+  const buyerName = order.shipping?.name || 'The buyer';
+  await Promise.all([
+    send(sellerEmail, `You sold ${order.listing_name}: arrange pickup`,
+      `<p><b>Your ${esc(order.listing_name)} sold for ${usd(order.amount)}, for local pickup.</b> ${esc(buyerName)} has already paid.</p>
+       <p><b>1.</b> In My Orders, tap <b>Message the buyer</b> and agree on a time and place.<br>
+          <b>2.</b> Let them check the gear when you meet.<br>
+          <b>3.</b> They give you a 6-digit code. Enter it in My Orders <b>before you hand over the gear</b>. That's what gets you paid.</p>
+       <p>No code means no payout, so don't leave the gear without it. Never accept cash or an e-transfer instead.</p>
+       <p>${PICKUP_SAFETY}</p>${messagesButton('Arrange pickup')}`),
+    send(order.buyer_email, `Order confirmed: ${order.listing_name} (local pickup)`,
+      `<p><b>Thanks for your order.</b> You paid ${usd(Number(order.amount) + Number(order.buyer_fee || 0))} for ${esc(order.listing_name)} (${usd(order.amount)} + ${usd(order.buyer_fee || 0)} Buyer Protection).</p>
+       <p>Your pickup code:</p>
+       <p style="background:#F3F5F8;padding:14px;border-radius:8px;font-size:28px;font-weight:800;letter-spacing:6px;text-align:center;">${esc(order.pickup_code)}</p>
+       <p><b>Only share the code once you've met the seller, checked the gear and you're happy with it.</b> Giving it to them makes the sale final. Don't send it in a message.</p>
+       <p>Next, tap <b>Message the seller</b> in My Orders to agree on a time and place. If the gear isn't as described, keep the code and tap "Report a problem" instead. Your payment stays on hold.</p>
+       <p>${PICKUP_SAFETY}</p>${messagesButton('View your order')}`),
+  ]);
+}
+
+async function orderPickedUp(order) {
+  const sellerEmail = await emailFor(order.seller_id);
+  await Promise.all([
+    send(sellerEmail, `Pickup confirmed: ${order.listing_name}`,
+      `<p><b>The code matched, so ${esc(order.listing_name)} is officially sold.</b></p>
+       <p>Your payout goes out on ${esc(new Date(order.release_at).toDateString())}. We hold every payment for a few days to protect against card fraud.</p>${messagesButton('View My Orders')}`),
+    send(order.buyer_email, `Picked up: ${order.listing_name}`,
+      `<p><b>You've picked up ${esc(order.listing_name)}.</b> Enjoy it!</p>
+       <p>If you didn't give the seller your pickup code, reply to this email right away and we'll stop the payment.</p>`),
+  ]);
+}
+
+async function pickupReminder(order) {
+  const sellerEmail = await emailFor(order.seller_id);
+  await Promise.all([
+    send(sellerEmail, `Reminder: arrange pickup for ${order.listing_name}`,
+      `<p>${esc(order.listing_name)} sold a week ago and hasn't been picked up. Message the buyer to set a time. You're paid after you enter their pickup code.</p>${messagesButton('Message the buyer')}`),
+    send(order.buyer_email, `Reminder: pick up ${order.listing_name}`,
+      `<p>You bought ${esc(order.listing_name)} a week ago and haven't picked it up yet. Message the seller to set a time. If plans have changed, reply to this email and we'll help.</p>${messagesButton('Message the seller')}`),
+  ]);
+}
+
+async function notPickedUpAlert(order) {
+  const sellerEmail = await emailFor(order.seller_id);
+  await send(ADMIN, `Not picked up after 14 days: ${order.listing_name} (order ${order.id})`,
+    `<p><b>This pickup order still hasn't been collected.</b> Both people were reminded at 7 days.</p>
+     <p>Order: ${esc(order.id)}<br>Buyer: ${esc(order.buyer_email)}<br>Seller: ${esc(sellerEmail)}</p>
+     <p>Contact both. If it isn't going ahead, refund the buyer in Stripe (payment ${esc(order.stripe_payment_intent_id)}).</p>`);
+}
+
 async function orderPaid(order) {
+  if (order.fulfillment === 'pickup') return pickupPaid(order);
   const sellerEmail = await emailFor(order.seller_id);
   const feePct = Math.round(Number(order.fee_rate) * 100);
   const sellerBody = order.label_url
@@ -74,7 +130,7 @@ async function orderPaid(order) {
        ${shippingBlock(order.shipping)}
        <p>LockerRoom holds the payment until the buyer confirms it arrived as described, or automatically a few days after the carrier shows it delivered. You'll receive the sale price minus LockerRoom's ${feePct}% fee.</p>`
     : `<p><b>Your ${esc(order.listing_name)} sold for ${usd(order.amount)}${Number(order.shipping_amount) > 0 ? `, plus ${usd(order.shipping_amount)} the buyer paid for shipping` : ''}.</b></p>
-       <p>Pack it carefully and ship it within 3 days with tracking${order.ship_quote ? ` (the buyer paid for ${esc(order.ship_quote.carrier)} ${esc(order.ship_quote.service)}; use that or a similar tracked service)` : ''}. Then mark it shipped with the tracking number in My Orders. The buyer's shipping payment is added to your payout.</p>
+       <p>Pack it carefully and ship it within 3 days with tracking${order.ship_quote ? ` (the shipping price was estimated for ${esc(order.ship_quote.carrier)} ${esc(order.ship_quote.service)} and a box about ${esc(boxText(order))}; any tracked carrier is fine)` : ''}. Then mark it shipped with the tracking number in My Orders. The buyer's shipping payment is added to your payout.</p>
        ${shippingBlock(order.shipping)}
        <p>When you mark it shipped, choose the carrier and enter the tracking number. You're paid when the buyer confirms it arrived, or automatically a few days after the carrier shows it delivered. You'll receive the sale price minus LockerRoom's ${feePct}% fee${Number(order.shipping_amount) > 0 ? ', plus the full shipping amount' : ''}.</p>`;
   await Promise.all([
@@ -225,4 +281,4 @@ async function notShippedAlert(order) {
      <p>Contact the seller. If they can't ship, refund the buyer in Stripe (payment ${esc(order.stripe_payment_intent_id)}).</p>`);
 }
 
-module.exports = { payoutFailed, lossAlert, orderRefunded, shipReminder, notShippedAlert, newMessage, messageReported, filterAbuse, orderPaid, orderShipped, orderDelivered, shipmentAlert, orderReleased, orderProblem, labelFailed };
+module.exports = { orderPickedUp, pickupReminder, notPickedUpAlert, payoutFailed, lossAlert, orderRefunded, shipReminder, notShippedAlert, newMessage, messageReported, filterAbuse, orderPaid, orderShipped, orderDelivered, shipmentAlert, orderReleased, orderProblem, labelFailed };

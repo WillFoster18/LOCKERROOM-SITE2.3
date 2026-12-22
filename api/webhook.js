@@ -89,7 +89,8 @@ async function onCheckoutCompleted(session) {
   const shippingDetails = session.collected_information?.shipping_details || session.shipping_details || null;
   const shipping = shippingDetails
     ? { ...shippingDetails, phone: session.customer_details?.phone || shippingDetails.phone || null }
-    : null;
+    // Pickup orders have no address: keep the buyer's name so the seller knows who to expect.
+    : session.customer_details?.name ? { name: session.customer_details.name } : null;
 
   const { data: order, error: orderError } = await supabaseAdmin
     .from('orders')

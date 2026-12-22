@@ -8,34 +8,36 @@ const gradients = [
 
 const DEMO_LISTINGS = [
   {id:'demo-1', bib:'04', cat:'Skis', name:"Atomic Redster S9 165cm", meta:"GS · FIS Homologated · Bindings incl.", price:520, seller:'K. Landry', location:'Mont-Tremblant, QC', proof:true,
-    specs:[['Discipline','Giant Slalom'],['Length','165 cm'],['Radius','30 m'],['Races Used','18'],['Bindings','Included, DIN 6–14']],
-    raw:{category:'Skis', discipline:'Giant Slalom', lengthCm:165, racesUsed:18}},
+    specs:[['Discipline','Giant Slalom'],['Length','165 cm'],['Radius','30 m'],['Seasons used','2'],['Bindings','Included, DIN 6–14']],
+    raw:{category:'Skis', discipline:'Giant Slalom', lengthCm:165, seasonsUsed:2}},
   {id:'demo-2', bib:'11', cat:'Suits', name:"Spyder World Cup Race Suit", meta:"Men's M · Slalom Cut · 2024", price:310, seller:'T. Whitfield', location:'Stowe, VT', proof:true,
-    specs:[['Discipline','Slalom'],['Suit size','M (fits 172–179 cm)'],['Races Used','22']],
-    raw:{category:'Race Suit', discipline:'Slalom', suitSize:'M', racesUsed:22}},
+    specs:[['Discipline','Slalom'],['Suit size','M (fits 172–179 cm)'],['Seasons used','2']],
+    raw:{category:'Race Suit', discipline:'Slalom', suitSize:'M', seasonsUsed:2}},
   {id:'demo-3', bib:'23', cat:'Boots', name:"Lange RS 130 Race Boots", meta:"26.5 · 97mm Last · Punched", price:390, seller:'A. Boucher', location:'Ottawa, ON', proof:false,
-    specs:[['Size','26.5'],['Last Width','97 mm'],['Flex','130'],['Races Used','40'],['Punches','5th metatarsal, both feet']],
-    raw:{category:'Boots', bootLength:26.5, flex:130, racesUsed:40}},
+    specs:[['Size','26.5'],['Last Width','97 mm'],['Flex','130'],['Seasons used','3'],['Punches','5th metatarsal, both feet']],
+    raw:{category:'Boots', bootLength:26.5, flex:130, seasonsUsed:3}},
   {id:'demo-4', bib:'30', cat:'Skis', name:"Rossignol Hero Athlete FIS GS", meta:"188cm · 30m Radius · Plate incl.", price:610, seller:'M. Cyr', location:'Burlington, VT', proof:true,
-    specs:[['Discipline','Giant Slalom'],['Length','188 cm'],['Radius','30 m'],['Races Used','2'],['Plate','World Cup plate included']],
-    raw:{category:'Skis', discipline:'Giant Slalom', lengthCm:188, racesUsed:2}},
+    specs:[['Discipline','Giant Slalom'],['Length','188 cm'],['Radius','30 m'],['Seasons used','1'],['Plate','World Cup plate included']],
+    raw:{category:'Skis', discipline:'Giant Slalom', lengthCm:188, seasonsUsed:1}},
   {id:'demo-5', bib:'07', cat:'Poles', name:"Swix Composite GS Race Poles", meta:"130cm · Race Bend", price:75, seller:'J. Fortin', location:'Lake Placid, NY', proof:false,
-    specs:[['Length','130 cm'],['Discipline','Giant Slalom'],['Races Used','15'],['Baskets','Race baskets included']],
-    raw:{category:'Poles', discipline:'Giant Slalom', racesUsed:15}},
+    specs:[['Length','130 cm'],['Discipline','Giant Slalom'],['Seasons used','2'],['Baskets','Race baskets included']],
+    raw:{category:'Poles', discipline:'Giant Slalom', seasonsUsed:2}},
   {id:'demo-6', bib:'16', cat:'Boots', name:"Head Raptor WCR 130", meta:"26.0 · 98mm Last", price:340, seller:'S. Nguyen', location:'Killington, VT', proof:true,
-    specs:[['Size','26.0'],['Last Width','98 mm'],['Flex','130'],['Races Used','25']],
-    raw:{category:'Boots', bootLength:26.0, flex:130, racesUsed:25}},
+    specs:[['Size','26.0'],['Last Width','98 mm'],['Flex','130'],['Seasons used','2']],
+    raw:{category:'Boots', bootLength:26.0, flex:130, seasonsUsed:2}},
   {id:'demo-7', bib:'19', cat:'Suits', name:"Rossignol Infinity Speed Suit", meta:"Women's S · Downhill/Super G Cut", price:280, seller:'C. Beaulieu', location:'Whistler, BC', proof:false,
-    specs:[['Discipline','Downhill / Super G'],['Suit size','S (fits 165–172 cm)'],['Races Used','30']],
-    raw:{category:'Race Suit', discipline:'Super G', suitSize:'S', racesUsed:30}},
+    specs:[['Discipline','Downhill / Super G'],['Suit size','S (fits 165–172 cm)'],['Seasons used','3']],
+    raw:{category:'Race Suit', discipline:'Super G', suitSize:'S', seasonsUsed:3}},
   {id:'demo-8', bib:'02', cat:'Skis', name:"Salomon S/Race Slalom Pro", meta:"160cm · 12.5m Radius", price:475, seller:'D. Roy', location:'Sherbrooke, QC', proof:true,
-    specs:[['Discipline','Slalom'],['Length','160 cm'],['Radius','12.5 m'],['Races Used','9'],['Bindings','Included']],
-    raw:{category:'Skis', discipline:'Slalom', lengthCm:160, racesUsed:9}},
+    specs:[['Discipline','Slalom'],['Length','160 cm'],['Radius','12.5 m'],['Seasons used','1'],['Bindings','Included']],
+    raw:{category:'Skis', discipline:'Slalom', lengthCm:160, seasonsUsed:1}},
 ];
 
 // Sample listings are only shown when running locally without a backend.
 let listings = [];
 let proofOnly = listings.filter(l => l.proof);
+
+const PICKUP_ON = !!(window.LOCKERROOM_CONFIG || {}).PICKUP_ENABLED;
 
 /* ---------------- Session state ---------------- */
 let currentUser = null;     // Supabase user, or null if signed out / backend not configured
@@ -122,6 +124,7 @@ async function loadListings(){
         shipUs: row.ship_us == null ? null : Number(row.ship_us),
         parcel: row.parcel || null,
         shipsTo: Array.isArray(row.ships_to) ? row.ships_to : [],
+        pickup: PICKUP_ON && row.pickup === true,
         shipFrom: row.ship_from_region || '',
         seller: row.seller_name || 'LockerRoom Seller',
         team: row.seller_team_name || null,
@@ -475,8 +478,9 @@ function isSample(l){ return String(l.id).startsWith('demo-'); }
 function fmtShip(v){ return v === 0 ? 'free' : `$${Number(v).toFixed(v % 1 ? 2 : 0)}`; }
 function shipSummary(l){
   if (l.parcel) {
+    if (!l.shipsTo.length) return `Local pickup only${l.shipFrom ? ` · near ${l.shipFrom}` : ''}`;
     const where = l.shipsTo.length === 2 ? 'Canada & US' : l.shipsTo[0] === 'CA' ? 'Canada' : 'US';
-    return `+ shipping${l.shipFrom ? ` · from ${l.shipFrom}` : ''} · to ${where}`;
+    return `+ shipping${l.shipFrom ? ` · from ${l.shipFrom}` : ''} · to ${where}${l.pickup ? ' · or local pickup' : ''}`;
   }
   const parts = [];
   if (l.shipCa != null) parts.push(`${fmtShip(l.shipCa)} to Canada`);
@@ -497,18 +501,32 @@ let currentQuote = null; // { listingId, country, postal, usd }
 
 function liveShipHtml(l){
   const opts = [['CA','Canada'],['US','United States']];
-  const only = l.shipsTo.length === 1 ? l.shipsTo[0] : null;
-  return `<div style="width:100%;"><b style="font-size:14px;">Shipping to</b>
-    <div class="ship-choice">${opts.map(([code,label]) => l.shipsTo.includes(code)
-      ? `<label><input type="radio" name="ship-to" value="${code}" ${only === code ? 'checked' : ''} onchange="currentQuote=null; updateLiveTotal(${Number(l.price)})"> ${label}</label>`
-      : `<label class="disabled"><input type="radio" name="ship-to" disabled> ${label} <span style="color:#5b6472;">(not offered)</span></label>`).join('')}
+  const only = l.shipsTo.length === 1 && !l.pickup ? l.shipsTo[0] : null;
+  const pickupOnly = l.pickup && !l.shipsTo.length;
+  const near = l.shipFrom ? `near ${esc(l.shipFrom)}` : 'from the seller';
+  return `<div style="width:100%;"><b style="font-size:14px;">${pickupOnly ? 'How you get it' : l.pickup ? 'Ship to, or pick up' : 'Shipping to'}</b>
+    <div class="ship-choice">${pickupOnly ? '' : opts.map(([code,label]) => l.shipsTo.includes(code)
+      ? `<label><input type="radio" name="ship-to" value="${code}" ${only === code ? 'checked' : ''} onchange="currentQuote=null; onDeliveryChoice(${Number(l.price)})"> ${label}</label>`
+      : `<label class="disabled"><input type="radio" name="ship-to" disabled> ${label} <span style="color:#5b6472;">(not offered)</span></label>`).join('')}${l.pickup
+      ? `<label><input type="radio" name="ship-to" value="PICKUP" ${pickupOnly ? 'checked' : ''} onchange="currentQuote=null; onDeliveryChoice(${Number(l.price)})"> Local pickup <span style="color:#5b6472;">(free)</span></label>` : ''}
     </div>
-    <div class="quote-row">
+    <div class="pickup-note" id="pickup-note" ${pickupOnly ? '' : 'hidden'}><b>Pick it up in person ${near}.</b> Pay here, then message the seller to agree on a time and place. You'll get a 6-digit code: check the gear, and only give the seller the code if you're happy. That makes the sale final.</div>
+    <div class="quote-row" id="quote-row" ${pickupOnly ? 'hidden' : ''}>
       <input type="text" id="ship-postal" placeholder="Postal / ZIP code" autocomplete="postal-code" onkeydown="if(event.key==='Enter'){event.preventDefault(); getShipQuote('${l.id}', ${Number(l.price)});}" oninput="currentQuote=null; updateLiveTotal(${Number(l.price)})">
       <button class="btn btn-ghost" type="button" style="color:var(--navy); border-color:var(--frost);" onclick="getShipQuote('${l.id}', ${Number(l.price)})">Get shipping price</button>
     </div>
     <div id="ship-quote-result" class="quote-result"></div>
   </div>`;
+}
+
+function pickupChosen(){ return document.querySelector('input[name="ship-to"]:checked')?.value === 'PICKUP'; }
+function onDeliveryChoice(price){
+  const pickup = pickupChosen();
+  const note = document.getElementById('pickup-note'); if (note) note.hidden = !pickup;
+  const row = document.getElementById('quote-row'); if (row) row.hidden = pickup;
+  const out = document.getElementById('ship-quote-result'); if (out) out.textContent = '';
+  const copy = document.getElementById('protection-copy'); if (copy) copy.textContent = pickup ? PROTECTION_COPY.pickup : PROTECTION_COPY.ship;
+  updateLiveTotal(price);
 }
 
 async function getShipQuote(listingId, price){
@@ -539,12 +557,16 @@ function fmtMoney(n){ return `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`; }
 function protectionOn(){ return true; } // Buyer Protection is included on every order
 function totalWithFee(price){ return Math.round((Number(price) + buyerFeeFor(price)) * 100) / 100; }
 
+const PROTECTION_COPY = {
+  ship: "Your payment is held until the gear arrives as described. If it doesn't, LockerRoom steps in and you can get your money back.",
+  pickup: "Your payment is held until you've checked the gear in person. Not as described? Keep your code, report a problem, and LockerRoom steps in.",
+};
 function protectionHtml(l){
   const fee = buyerFeeFor(l.price);
   return `<div class="protection-box">
     <span class="protection-shield"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8.3-7 10-4-1.7-7-5.4-7-10V6z"/><path d="M8.8 12.2l2.2 2.2 4.4-4.6" stroke-linecap="round"/></svg></span>
     <span class="protection-text"><b>Buyer Protection included · ${fmtMoney(fee)}</b>
-      <span>Your payment is held until the gear arrives as described. If it doesn't, LockerRoom steps in and you can get your money back.</span></span>
+      <span id="protection-copy">${l.pickup && !l.shipsTo.length ? PROTECTION_COPY.pickup : PROTECTION_COPY.ship}</span></span>
   </div>`;
 }
 
@@ -565,7 +587,7 @@ function refreshBuyTotal(price){
 }
 
 function updateLiveTotal(price){
-  setBuyLabel(price, currentQuote ? currentQuote.usd : null);
+  setBuyLabel(price, pickupChosen() ? 0 : currentQuote ? currentQuote.usd : null);
 }
 
 function updateBuyTotal(price){
@@ -765,7 +787,7 @@ async function showDetail(id, opts = {}){
       <div class="cat">${esc(l.cat)}</div>
       <h1>${esc(l.name)}</h1>
       <div class="price-row"><span class="price">${fmtMoney(totalWithFee(l.price))}</span>${fit.score != null ? `<span class="fit-chip">${fit.score.toFixed(0)} Fit Confidence</span>` : ''}</div>
-      <div class="price-breakdown">${fmtMoney(l.price)} item + ${fmtMoney(buyerFeeFor(l.price))} Buyer Protection · shipping calculated at checkout</div>
+      <div class="price-breakdown">${fmtMoney(l.price)} item + ${fmtMoney(buyerFeeFor(l.price))} Buyer Protection${l.parcel && !l.shipsTo.length ? '' : ' · shipping calculated at checkout'}</div>
       <div class="seller-row">
         <div class="seller-avatar">${esc(initialsFor(l.seller))}</div>
         <div>Sold by <b>${esc(l.seller)}</b>${l.club ? ` · ${esc(l.club)}` : ''}${l.team ? `<span class="team-badge">Verified Team · ${esc(l.team)}</span>` : ''}${l.location ? ' · ' + esc(l.location) : ''}</div>
@@ -829,11 +851,13 @@ async function handleBuyNow(listingId){
   }
 
   const shipSel = document.querySelector('input[name="ship-to"]:checked');
-  if (!shipSel) { notify('Choose Canada or the US under "Shipping to".', 'info', 'Where should it ship?'); return; }
+  if (!shipSel) { notify('Choose how you want to get it first.', 'info', 'Shipping or pickup?'); return; }
   const shipTo = shipSel.value;
   const listing = listings.find(x => String(x.id) === String(listingId));
   let postal;
-  if (listing && listing.parcel) {
+  if (shipTo === 'PICKUP') {
+    if (!(await askConfirm('Pick this up in person?', `You'll need to meet the seller${listing && listing.shipFrom ? ` near ${listing.shipFrom}` : ''}. Meet somewhere public, and check the gear before giving them your code.`, { confirmText: 'Continue to payment' }))) return;
+  } else if (listing && listing.parcel) {
     if (!currentQuote || currentQuote.listingId !== listingId || currentQuote.country !== shipTo) {
       notify('Enter your postal or ZIP code and tap "Get shipping price" first.', 'info', 'Shipping price needed');
       return;
@@ -938,7 +962,10 @@ async function handleListingSubmit(event){
   const brand = f.querySelector('#sell-brand').value;
   const modelSize = f.querySelector('#sell-model-size').value;
   const condition = f.querySelector('#sell-condition').value;
-  const racesUsed = Math.max(0, parseInt(f.querySelector('#sell-races-used').value, 10) || 0);
+  const seasonsEl = f.querySelector('#sell-seasons-used');
+  if (seasonsEl.value === '') { notify('Choose how many seasons it has been used.', 'info', 'Seasons used'); return; }
+  const seasonsUsed = Number(seasonsEl.value);
+  const seasonsLabel = seasonsEl.options[seasonsEl.selectedIndex].text;
   const price = parsePrice(f.querySelector('#sell-price').value);
   const suitSize = category === 'Race Suit' ? f.querySelector('#sell-suit-size').value : '';
   if (category === 'Race Suit' && !suitSize) { notify('Pick the suit size so buyers get an accurate fit score.', 'info', 'Suit size needed'); return; }
@@ -968,21 +995,15 @@ async function handleListingSubmit(event){
   const shipsTo = [];
   if (f.querySelector('#sell-ships-ca').checked) shipsTo.push('CA');
   if (f.querySelector('#sell-ships-us').checked) shipsTo.push('US');
-  if (!shipsTo.length) { notify('Tick Canada, the US, or both.', 'info', 'Where will you ship?'); return; }
-  const num = (id) => Number(String(f.querySelector(id).value).replace(',', '.'));
-  const parcel = { length: num('#sell-parcel-l'), width: num('#sell-parcel-w'), height: num('#sell-parcel-h'), weight: num('#sell-parcel-kg') };
-  if (!(parcel.length > 0 && parcel.width > 0 && parcel.height > 0 && parcel.weight > 0) || parcel.length > 250 || parcel.weight > 30) {
-    notify('Enter the boxed size in cm and the weight in kg (up to 250 cm long and 30 kg).', 'info', 'Box size needed'); return;
-  }
+  const pickup = PICKUP_ON && f.querySelector('#sell-pickup').checked;
+  const pickupOnly = pickup && !shipsTo.length;
+  if (!shipsTo.length && !pickup) { notify(PICKUP_ON ? 'Tick Canada, the US, local pickup, or any mix.' : 'Tick Canada, the US, or both.', 'info', 'How will buyers get it?'); return; }
   const v = (id) => f.querySelector(id).value.trim();
-  const shipFrom = {
-    name: v('#sf-name'), street1: v('#sf-street1'), street2: v('#sf-street2') || null,
-    city: v('#sf-city'), state: v('#sf-state').toUpperCase(), zip: v('#sf-zip').toUpperCase(),
-    country: f.querySelector('#sf-country').value, phone: v('#sf-phone'),
-  };
-  if (shipFrom.name.length < 2 || shipFrom.street1.length < 3 || shipFrom.city.length < 2 || shipFrom.state.length < 2 || shipFrom.zip.length < 3 || shipFrom.phone.replace(/\D/g,'').length < 7) {
-    notify('Add your full ship-from address and phone number. It stays private and is only used to price shipping.', 'info', 'Ship-from address needed'); return;
-  }
+  const shipFrom = { city: v('#sf-city'), state: v('#sf-state').toUpperCase(), zip: v('#sf-zip').toUpperCase(), country: f.querySelector('#sf-country').value };
+  if (shipFrom.city.length < 2 || shipFrom.state.length < 2) { notify('Add the city and province or state the gear is in.', 'info', 'Where is it?'); return; }
+  const zipOk = shipFrom.country === 'CA' ? /^[A-Z]\d[A-Z][ -]?\d[A-Z]\d$/.test(shipFrom.zip) : /^\d{5}(-\d{4})?$/.test(shipFrom.zip);
+  if (!pickupOnly && !zipOk) { notify(shipFrom.country === 'CA' ? 'Add your postal code, like M4V 1C4. It stays private.' : 'Add your ZIP code, like 13617. It stays private.', 'info', 'Postal code needed'); return; }
+  const parcel = typicalBox(category, spec);
 
   const listing = {
     seller_name: `@${currentIdentity.username}`, // the database always stamps this from the seller's profile
@@ -992,6 +1013,7 @@ async function handleListingSubmit(event){
     price,
     parcel,
     ships_to: shipsTo,
+    ...(PICKUP_ON ? { pickup } : {}),
     ship_from_region: `${shipFrom.city}, ${shipFrom.state}`,
     location: '',
     specs: [
@@ -1004,16 +1026,16 @@ async function handleListingSubmit(event){
       ...(spec.poleLengthCm ? [['Pole length', `${spec.poleLengthCm} cm`]] : []),
       ...(suitSize ? [['Suit size', `${FitConfidence.SUIT_SIZES[suitSize].label} (fits ${FitConfidence.SUIT_SIZES[suitSize].min}–${FitConfidence.SUIT_SIZES[suitSize].max} cm)`]] : []),
       ['Condition', condition],
-      ['Races Used', String(racesUsed)],
+      ['Seasons used', seasonsLabel],
     ],
-    raw: { category, discipline, racesUsed, ...spec, ...(suitSize ? { suitSize } : {}), ...(notes ? { notes } : {}) },
+    raw: { category, discipline, seasonsUsed, ...spec, ...(suitSize ? { suitSize } : {}), ...(notes ? { notes } : {}) },
   };
 
   const submitBtn = document.getElementById('sell-submit');
   if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Publishing…'; }
   try {
     const photos = await Backend.preparePhotos(photoFiles);
-    await Backend.saveShipFrom(currentUser.id, shipFrom);
+    if (!pickupOnly) await Backend.saveShipFrom(currentUser.id, shipFrom);
     const created = await Backend.createListing(currentUser.id, listing);
     try {
       await Backend.uploadListingPhotos(currentUser.id, created.id, photos);
@@ -1032,6 +1054,7 @@ async function handleListingSubmit(event){
     notify("Racers can now find it in Browse. We'll email you the moment it sells.", 'success', 'Your gear is live');
     f.reset();
     toggleSuitSize();
+    togglePickupFields();
     document.getElementById('sell-proof-preview').innerHTML = '';
     document.getElementById('sell-photos-preview').innerHTML = '';
     switchView('browse');
@@ -1155,26 +1178,37 @@ function toggleCategoryFields(){
 }
 const toggleSuitSize = toggleCategoryFields; // older name, still called in a few places
 
-function applyParcelPreset(force){
-  const cat = document.getElementById('sell-category')?.value;
-  const p = PARCEL_PRESETS[cat]; if (!p) return;
-  ['l','w','h','kg'].forEach((k, i) => {
-    const el = document.getElementById(`sell-parcel-${k}`);
-    if (el && (force || !el.value)) el.value = p[i];
-  });
+// A typical box for this gear, used to price shipping before anyone has packed it.
+// Skis and poles are sized from the length the seller typed.
+function typicalBox(category, spec = {}){
+  const [length, width, height, weight] = PARCEL_PRESETS[category];
+  const gear = category === 'Skis' ? spec.lengthCm : category === 'Poles' ? spec.poleLengthCm : null;
+  return { length: gear ? Math.ceil((gear + 12) / 5) * 5 : length, width, height, weight };
 }
 async function prefillShipFrom(){
   if (!currentUser) return;
   const a = await Backend.getShipFrom(currentUser.id);
   if (!a) return;
   const set = (id, val) => { const el = document.getElementById(id); if (el && !el.value && val) el.value = val; };
-  set('sf-name', a.name); set('sf-street1', a.street1); set('sf-street2', a.street2);
-  set('sf-city', a.city); set('sf-state', a.state); set('sf-zip', a.zip); set('sf-phone', a.phone);
+  set('sf-city', a.city); set('sf-state', a.state); set('sf-zip', a.zip);
   const c = document.getElementById('sf-country'); if (c && a.country) c.value = a.country;
 }
 
+// Pickup-only listings don't need a box size or a full address.
+function togglePickupFields(){
+  const wrap = document.getElementById('sell-pickup-wrap');
+  if (!wrap) return;
+  wrap.hidden = !PICKUP_ON;
+  const on = PICKUP_ON && document.getElementById('sell-pickup').checked;
+  const only = on && !document.getElementById('sell-ships-ca').checked && !document.getElementById('sell-ships-us').checked;
+  document.getElementById('sell-pickup-hint').hidden = !on;
+  document.querySelectorAll('.ship-fields .ship-only').forEach(el => { el.hidden = only; });
+  document.querySelectorAll('.ship-fields .pickup-only').forEach(el => { el.hidden = !only; });
+}
+['sell-ships-ca', 'sell-ships-us'].forEach(id => document.getElementById(id)?.addEventListener('change', togglePickupFields));
+
 async function updateSellFeeRate(){
-  applyParcelPreset(false);
+  togglePickupFields();
   toggleSuitSize();
   prefillShipFrom();
   const box = document.getElementById('sell-fee-rate');
@@ -1244,11 +1278,14 @@ function money(amount, currency='usd'){ return `${Number(amount).toLocaleString(
 const STATUS_LABELS = {
   paid:      ['Paid, waiting to ship', 'warn'],
   shipped:   ['Shipped', 'warn'],
+  pickup_paid:    ['Paid, waiting for pickup', 'warn'],
+  pickup_shipped: ['Picked up', 'good'],
   releasing: ['Paying seller', 'warn'],
   released:  ['Complete', 'good'],
   problem:   ['Problem reported', 'bad'],
   refunded:  ['Refunded', 'bad'],
 };
+function orderStatusKey(o){ return o.fulfillment === 'pickup' && ['paid', 'shipped'].includes(o.status) ? `pickup_${o.status}` : o.status; }
 function statusChip(status){
   const [label, cls] = STATUS_LABELS[status] || [status, ''];
   return `<span class="order-status ${cls}">${esc(label)}</span>`;
@@ -1302,20 +1339,38 @@ function carrierSelectHtml(id){
   return `<select id="${id}"><option value="">Carrier…</option>${Object.entries(CARRIERS).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select>`;
 }
 
+function pickupPurchaseHtml(o){
+  if (o.status === 'paid') return `<div class="pickup-code-box"><span>Your pickup code</span><b>${esc(o.pickup_code)}</b><p>Message the seller to agree on a time and a public place. Give them this code in person, only after you've checked the gear. That makes the sale final.</p></div>`;
+  if (o.picked_up_at) return `<div>You picked this up on ${fmtDate(o.picked_up_at)}.</div>`;
+  return '';
+}
+async function enterPickupCode(orderId){
+  const input = document.getElementById(`pickup-${orderId}`);
+  const code = input.value.replace(/\D/g, '');
+  if (code.length !== 6) { notify("Enter the 6-digit code from the buyer's My Orders page.", 'info', 'Pickup code needed'); return; }
+  try {
+    const { releaseAt } = await api('/api/orders', { method: 'POST', body: JSON.stringify({ orderId, action: 'pickup', code }) });
+    await loadOrdersView();
+    notify(`It's sold. Your payout goes out on ${fmtDate(releaseAt)}. You can hand over the gear now.`, 'success', 'Code accepted');
+  } catch (e) { notifyError(e.message, "That didn't match"); }
+}
+
 function renderPurchase(o){
+  const isPickup = o.fulfillment === 'pickup';
   let actions = '';
   if (o.status === 'paid' || o.status === 'shipped') {
     actions = `<div class="order-actions">
-      ${o.status === 'shipped' ? `<button class="btn btn-primary" onclick="orderAction('${o.id}','confirm')">It arrived as described</button>` : ''}
-      ${o.buyer_protection === false ? '' : `<button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="reportProblem('${o.id}')">Report a problem</button>`}
+      ${o.status === 'shipped' && !isPickup ? `<button class="btn btn-primary" onclick="orderAction('${o.id}','confirm')">It arrived as described</button>` : ''}
+      ${o.buyer_protection === false || o.picked_up_at ? '' : `<button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="reportProblem('${o.id}')">Report a problem</button>`}
     </div>`;
   }
-  const hold = o.status === 'shipped' && o.release_at
+  const hold = isPickup ? pickupPurchaseHtml(o)
+    : o.status === 'shipped' && o.release_at
     ? `<div>Delivered. If you don't confirm or report a problem by ${fmtDate(o.release_at)}, the seller is paid automatically.</div>`
     : o.status === 'paid' ? `<div>The seller has 3 days to ship. We'll email you the tracking number, and your payment is held until it arrives.</div>`
     : o.status === 'shipped' ? `<div>The seller isn't paid until it's delivered and you've had a few days to check it.</div>` : '';
   return `<div class="order-row"><div>
-      ${statusChip(o.status)}
+      ${statusChip(orderStatusKey(o))}
       <h4>${esc(o.listing_name)}</h4>
       <div class="order-meta">
         <div>${withShip(o)}${Number(o.buyer_fee) > 0 ? ` + ${money(o.buyer_fee, o.currency)} Buyer Protection` : ''} · Ordered ${fmtDate(o.created_at)}</div>
@@ -1329,7 +1384,13 @@ function renderPurchase(o){
 
 function renderSale(o){
   let actions = '';
-  if (o.status === 'paid') {
+  const isPickup = o.fulfillment === 'pickup';
+  if (o.status === 'paid' && isPickup) {
+    actions = `<div class="order-actions">
+      <input id="pickup-${o.id}" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="6-digit pickup code">
+      <button class="btn btn-primary" onclick="enterPickupCode('${o.id}')">Confirm pickup</button>
+    </div>`;
+  } else if (o.status === 'paid') {
     actions = `<div class="order-actions">
       ${o.label_url ? `<a class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" href="${encodeURI(o.label_url)}" target="_blank" rel="noopener">Print shipping label</a>` : ''}
       ${carrierSelectHtml(`carrier-${o.id}`)}
@@ -1347,16 +1408,19 @@ function renderSale(o){
   const payout = o.status === 'released' && o.transfer_amount
     ? `<div><b>Paid to you:</b> ${money(o.transfer_amount / 100, o.transfer_currency || 'usd')} on ${fmtDate(o.released_at)}</div>`
     : `<div>You'll receive the sale price minus LockerRoom's ${Math.round(Number(o.fee_rate) * 100)}% fee${Number(o.shipping_amount) > 0 && !o.label_url ? ', plus the full shipping amount' : ''}.</div>`;
-  const hold = o.status !== 'shipped' ? ''
+  const hold = isPickup && o.status === 'paid' ? `<div><b>Local pickup${o.shipping && o.shipping.name ? ` · ${esc(o.shipping.name)}` : ''}.</b> Message the buyer to agree on a time and a public place. Let them check the gear, then enter their code here <b>before you hand it over</b>. No code, no payout.</div>`
+    : isPickup && o.status === 'shipped' ? `<div>Picked up ${fmtDate(o.picked_up_at)}. Your payout goes out on ${fmtDate(o.release_at)}.</div>`
+    : o.status !== 'shipped' ? ''
     : o.release_at ? `<div>Delivered. You're paid when the buyer confirms, or automatically on ${fmtDate(o.release_at)}.</div>`
     : o.tracking_carrier === 'other' ? `<div>This carrier can't be tracked automatically, so you're paid once the buyer confirms it arrived.</div>`
     : `<div>You're paid a few days after the carrier shows it delivered (or sooner if the buyer confirms).</div>`;
   return `<div class="order-row"><div>
-      ${statusChip(o.status)}
+      ${statusChip(orderStatusKey(o))}
       <h4>${esc(o.listing_name)}</h4>
       <div class="order-meta">
         <div>${withShip(o)} · Sold ${fmtDate(o.created_at)}</div>
-        ${o.status === 'paid' || o.status === 'shipped' ? shipTo(o) : ''}
+        ${!isPickup && (o.status === 'paid' || o.status === 'shipped') ? shipTo(o) : ''}
+        ${!isPickup && o.status === 'paid' && o.box ? `<div>The buyer paid ${money(o.shipping_amount, o.currency)} for shipping, estimated for a box about ${o.box.length} × ${o.box.width} × ${o.box.height} cm and ${o.box.weight} kg${o.ship_service ? ` by ${esc(o.ship_service)}` : ''}. Any tracked carrier is fine.</div>` : ''}
         ${tracking(o)}${payout}${hold}
         ${o.problem_note ? `<div><b>Problem:</b> ${esc(o.problem_note)}. LockerRoom will be in touch.</div>` : ''}
         <div><button class="link-btn" onclick="messageAboutOrder('${o.id}')">Message the buyer</button></div>
@@ -1531,10 +1595,10 @@ async function sendWithAgeCheck(payload){
 }
 
 // Live warning under a message box, using the same rules the server enforces.
-function attachFilterHint(textarea, hintEl, sendBtn){
+function attachFilterHint(textarea, hintEl, sendBtn, opts){
   const update = () => {
     const v = textarea.value;
-    const r = v.trim() ? ContactFilter.checkMessage(v) : { ok: true };
+    const r = v.trim() ? ContactFilter.checkMessage(v, opts) : { ok: true };
     hintEl.textContent = r.ok ? '' : r.message;
     hintEl.hidden = r.ok;
     if (sendBtn) sendBtn.disabled = !v.trim() || !r.ok;
@@ -1550,8 +1614,8 @@ function composeMessageDialog(l){
     wrap.className = 'ui-dialog-backdrop';
     wrap.innerHTML = `<div class="ui-dialog msg-compose" role="dialog" aria-modal="true">
       <h3>Message the seller</h3>
-      <p>${l ? `About <b>${esc(l.name)}</b>. ` : ''}Ask about condition, race days, fit or shipping.</p>
-      <textarea class="ui-dialog-input" rows="4" maxlength="1000" placeholder="Hi! How many race days are on these, and any base damage?"></textarea>
+      <p>${l ? `About <b>${esc(l.name)}</b>. ` : ''}Ask about condition, wear, fit or shipping.</p>
+      <textarea class="ui-dialog-input" rows="4" maxlength="1000" placeholder="Hi! How much have these been used, and is there any damage?"></textarea>
       <div class="msg-hint" hidden></div>
       <p class="msg-fineprint">Phone numbers, emails, social media, addresses and outside payments can't be shared. Pay through LockerRoom so Buyer Protection covers you.</p>
       <div class="ui-dialog-actions">
@@ -1674,7 +1738,7 @@ function renderThread({ conversation: c, messages }, silent){
   box.scrollTop = box.scrollHeight;
   const ta = document.getElementById('msg-input');
   if (ta) {
-    attachFilterHint(ta, thread.querySelector('.msg-hint'), document.getElementById('msg-send'));
+    attachFilterHint(ta, thread.querySelector('.msg-hint'), document.getElementById('msg-send'), { allowMeeting: c.allowMeeting });
     ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; });
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!document.getElementById('msg-send').disabled) sendInThread(c.id); } });
   }

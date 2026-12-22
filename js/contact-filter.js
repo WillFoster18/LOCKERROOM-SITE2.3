@@ -6,7 +6,8 @@
   social handles/apps, links, street addresses and postal codes, card/ID-like numbers,
   and outside payment methods (e-transfer, Venmo, PayPal, ...).
 
-  checkMessage(text) -> { ok: true } | { ok: false, category, message }
+  checkMessage(text, opts) -> { ok: true } | { ok: false, category, message }
+  opts.allowMeeting: a paid local-pickup order, so meeting places and addresses are fine.
 */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -127,7 +128,8 @@
     return out;
   }
 
-  function checkMessage(input) {
+  function checkMessage(input, opts) {
+    const allowMeeting = !!(opts && opts.allowMeeting);
     const raw = String(input || '');
     if (!raw.trim()) return { ok: false, category: 'empty', message: 'Write a message first.' };
     if (raw.length > 1000) return { ok: false, category: 'length', message: 'Keep messages under 1,000 characters.' };
@@ -138,14 +140,17 @@
     if (EMAIL_RE.test(t)) return found('email');
     if (URL_RE.test(t)) return found('link');
     if (HANDLE_RE.test(t)) return found('social');
-    if (POSTAL_CA_RE.test(t) || STREET_RE.test(t)) return found('address');
-    if (ZIP_CONTEXT_RE.test(t) && /\b\d{5}(-\d{4})?\b/.test(t)) return found('address');
+    if (!allowMeeting && (POSTAL_CA_RE.test(t) || STREET_RE.test(t))) return found('address');
+    if (!allowMeeting && ZIP_CONTEXT_RE.test(t) && /\b\d{5}(-\d{4})?\b/.test(t)) return found('address');
 
     const digitsText = wordsToDigits(t);
     const num = phoneOrNumber(digitsText);
     if (num) return found(num);
 
-    for (const [category, re] of PHRASES) if (re.test(t)) return found(category);
+    for (const [category, re] of PHRASES) {
+      if (allowMeeting && category === 'address') continue;
+      if (re.test(t)) return found(category);
+    }
 
     const candidates = keywordCandidates(t);
     for (const [category, re] of KEYWORDS) if (candidates.some(c => re.test(c))) return found(category);
