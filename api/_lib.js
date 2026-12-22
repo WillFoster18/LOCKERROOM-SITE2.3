@@ -45,8 +45,8 @@ const AUTO_RELEASE_DAYS_AFTER_SHIPPING = 10;
 
 const SELLER_COUNTRIES = ['US', 'CA'];
 
-// Local pickup. Turn on here AND in js/config.js once the Terms cover it.
-const PICKUP_ENABLED = process.env.PICKUP_TEST === '1' || false;
+// Local pickup. The switch is here AND in js/config.js.
+const PICKUP_ENABLED = true;
 const PICKUP_MAX_ATTEMPTS = 8; // wrong codes before LockerRoom has to step in
 
 async function requireUser(req) {

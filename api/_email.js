@@ -54,7 +54,7 @@ const button = (label) => `<p style="margin-top:20px;"><a href="${SITE}/?view=or
 function shippingBlock(shipping) {
   if (!shipping) return '';
   const a = shipping.address || {};
-  const lines = [shipping.name, a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(', '), a.country].filter(Boolean);
+  const lines = [shipping.name, a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(', '), a.country, shipping.phone ? `Phone (for the label): ${shipping.phone}` : ''].filter(Boolean);
   return `<p style="background:#F3F5F8;padding:12px 14px;border-radius:8px;"><b>Ship to:</b><br>${lines.map(esc).join('<br>')}</p>`;
 }
 

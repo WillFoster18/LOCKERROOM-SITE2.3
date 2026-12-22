@@ -79,7 +79,7 @@ typical box for the category (`PARCEL_PRESETS` in js/app.js; skis and poles use 
 Sellers keep any difference and cover any shortfall.
 
 ## Local pickup
-Turned on with `PICKUP_ENABLED` in **both** `js/config.js` and `api/_lib.js`.
+On since 2026-12-22. The switch is `PICKUP_ENABLED` in **both** `js/config.js` and `api/_lib.js`.
 - The buyer pays as usual (no shipping) and gets a 6-digit code. In person, they check the gear and give the seller the
   code; the seller enters it in My Orders. The payout then waits the normal hold (3 days, 7 for a seller's first two sales).
 - Only the buyer can see the code (`orders.pickup_code`). The site won't let it be sent in a message.

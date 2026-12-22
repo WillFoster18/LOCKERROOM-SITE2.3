@@ -66,13 +66,13 @@ module.exports = async (req, res) => {
       const strip = (o, keys) => { const c = { ...o }; keys.forEach(k => delete c[k]); return c; };
       return res.status(200).json({
         purchases: (purchases.data || []).map(o => strip(o, ['transfer_amount', 'transfer_currency', 'fee_rate', 'buyer_email', 'label_url'])),
-        // Sellers get the name and address to ship to, not the buyer's email or phone.
+        // Sellers get the name, address and phone for the label (Privacy Policy), never the email.
         sales: (sales.data || []).map(o => {
           const c = strip(o, ['buyer_email', 'ship_quote']);
           // The box and service the buyer's shipping price was based on.
           c.box = o.ship_quote?.parcel || null;
           c.ship_service = o.ship_quote ? `${o.ship_quote.carrier} ${o.ship_quote.service}` : null;
-          if (c.shipping) c.shipping = strip(c.shipping, ['phone']);
+          if (c.shipping && (o.fulfillment === 'pickup' || o.status === 'refunded')) c.shipping = { name: c.shipping.name };
           return c;
         }),
       });

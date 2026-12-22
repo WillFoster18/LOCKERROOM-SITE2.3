@@ -1316,7 +1316,7 @@ function renderPayoutsPanel(status){
 function shipTo(o){
   const s = o.shipping; if (!s) return '';
   const a = s.address || {};
-  return `<div><b>Ship to:</b> ${esc(s.name)}, ${esc([a.line1, a.line2, a.city, a.state, a.postal_code, a.country].filter(Boolean).join(', '))}</div>`;
+  return `<div><b>Ship to:</b> ${esc(s.name)}, ${esc([a.line1, a.line2, a.city, a.state, a.postal_code, a.country].filter(Boolean).join(', '))}${s.phone ? `<br><b>Phone for the label:</b> ${esc(s.phone)}` : ''}</div>`;
 }
 const CARRIERS = { canada_post: 'Canada Post', ups: 'UPS', fedex: 'FedEx', purolator: 'Purolator', usps: 'USPS', dhl_express: 'DHL Express', other: 'Other carrier' };
 const TRACK_LABELS = { PRE_TRANSIT: 'Label created, waiting for pickup', TRANSIT: 'In transit', DELIVERED: 'Delivered', RETURNED: 'Returned to sender', FAILURE: 'Delivery problem', UNKNOWN: 'Waiting for the carrier to scan it', MISMATCH: 'Check the tracking number' };
