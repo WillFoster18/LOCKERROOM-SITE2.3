@@ -239,6 +239,20 @@ const Backend = (() => {
     if (!exceptUrl) await updateListing(listingId, { has_proof_run: false });
   }
 
+  // ---------------- Notifications (the bell) ----------------
+  async function getNotifications(userId) {
+    if (!client || !userId) return [];
+    const { data, error } = await client.from('notifications').select('id, title, body, link, read_at, created_at')
+      .eq('user_id', userId).order('created_at', { ascending: false }).limit(30);
+    if (error) throw error;
+    return data || [];
+  }
+  async function markNotificationsRead(ids) {
+    if (!client || !ids.length) return;
+    const { error } = await client.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids);
+    if (error) throw error;
+  }
+
   // Seller takes their own listing down (e.g. sold elsewhere).
   async function removeListing(listingId) {
     if (!client) throw new Error('Backend not configured yet.');
@@ -306,6 +320,7 @@ const Backend = (() => {
     getProfile, saveProfile, getMyTeam, getShipFrom, saveShipFrom,
     fetchListings, createListing, preparePhotos, uploadListingPhotos, removeListing, updateListingPrice,
     getMyListings, updateListing, uploadPhotoFiles, deleteFiles, removeProofRuns,
+    getNotifications, markNotificationsRead,
     uploadProofRun, getProofRunsForListing, getAllProofRuns,
   };
 })();

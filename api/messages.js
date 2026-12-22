@@ -123,10 +123,14 @@ async function postMessage(user, conv, body, { offerId = null, emailKind = null 
   const lastEmailed = conv[`${theirs}_notified_at`];
   const quiet = lastEmailed && Date.now() - Date.parse(lastEmailed) < EMAIL_QUIET_MINUTES * 60e3;
   const readSinceEmail = lastEmailed && lastRead && Date.parse(lastRead) > Date.parse(lastEmailed);
+  const names = await displayNames([user.id]);
+  const fromName = names[user.id] || (mine === 'buyer' ? 'A buyer' : 'The seller');
+  const who = fromName.split(' · ')[0];
+  await emails.tell(otherId(conv, user.id),
+    emailKind === 'offer' ? `${who} ${body.split('\n')[0].replace(/^O/, 'o').replace(/^C/, 'c')}` : emailKind ? `${who} ${emailKind} your offer` : `New message from ${who}`,
+    emailKind ? conv.listing_name : `${conv.listing_name}: ${body}`, `/?view=messages&c=${conv.id}`, `${emailKind ? 'offer' : 'chat'}:${conv.id}`);
   if (emailKind || !lastEmailed || !quiet || readSinceEmail) { // offers have a deadline, so always email
     update[`${theirs}_notified_at`] = now;
-    const names = await displayNames([user.id]);
-    const fromName = names[user.id] || (mine === 'buyer' ? 'A buyer' : 'The seller');
     await emails.newMessage(otherId(conv, user.id), { fromName, listingName: conv.listing_name, preview: body.slice(0, 280), conversationId: conv.id, kind: emailKind, listingId: conv.listing_id });
   }
   await supabaseAdmin.from('conversations').update(update).eq('id', conv.id);
@@ -216,6 +220,8 @@ async function openConversation(userId, id) {
     .eq('conversation_id', id).order('created_at', { ascending: true }).limit(500);
   const r = role(conv, userId);
   await supabaseAdmin.from('conversations').update({ [`${r}_last_read_at`]: new Date().toISOString() }).eq('id', id);
+  await supabaseAdmin.from('notifications').update({ read_at: new Date().toISOString() })
+    .eq('user_id', userId).in('dedupe_key', [`chat:${id}`, `offer:${id}`]).is('read_at', null);
   const { data: offerRows } = await supabaseAdmin.from('offers').select('*').eq('conversation_id', id);
   const offers = {};
   (offerRows || []).forEach(o => { offers[o.id] = { id: o.id, amount: Number(o.amount), status: offerStatus(o), mine: o.made_by === r, until: o.expires_at }; });

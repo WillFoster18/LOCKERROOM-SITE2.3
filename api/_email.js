@@ -31,16 +31,33 @@ async function send(to, subject, bodyHtml) {
       <div style="background:#fff;border-radius:12px;padding:24px;line-height:1.55;font-size:15px;">${bodyHtml}</div>
       <div style="font-size:12px;color:#6B7280;margin-top:16px;">LockerRoom · <a href="${SITE}" style="color:#6B7280;">shoplockerroom.com</a> · Questions? Just reply, or email <a href="mailto:${SUPPORT}" style="color:#6B7280;">${SUPPORT}</a></div>
     </div></body></html>`;
-  try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: FROM, to: [to], reply_to: SUPPORT, subject, html }),
-    });
-    if (!res.ok) console.error('Email failed', res.status, await res.text());
-  } catch (err) {
-    console.error('Email error', err);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: FROM, to: [to], reply_to: SUPPORT, subject, html }),
+      });
+      if (res.ok) return;
+      console.error('Email failed', res.status, await res.text());
+      if (res.status !== 429 && res.status < 500) return; // trying again won't help
+    } catch (err) {
+      console.error('Email error', err);
+      return; // it may have gone out, so don't risk sending it twice
+    }
+    if (attempt === 1) await new Promise(r => setTimeout(r, 1200));
   }
+}
+
+// Adds to the person's bell on the site. A newer one with the same key replaces the old.
+async function tell(userId, title, body, link = '/?view=orders', key = null) {
+  if (!userId) return;
+  try {
+    const row = { user_id: userId, title: String(title).slice(0, 160), body: body ? String(body).slice(0, 240) : null, link, dedupe_key: key, read_at: null, created_at: new Date().toISOString() };
+    const table = supabaseAdmin.from('notifications');
+    const { error } = key ? await table.upsert(row, { onConflict: 'user_id,dedupe_key' }) : await table.insert(row);
+    if (error) console.error('Notification failed', error.message);
+  } catch (err) { console.error('Notification failed', err); }
 }
 
 async function emailFor(userId) {
@@ -72,6 +89,7 @@ async function payoutNote(sellerId) {
 
 async function payoutSetupNeeded(order, daysWaiting) {
   const sellerEmail = await emailFor(order.seller_id);
+  await tell(order.seller_id, 'Set up payouts to get your money', `Your payout for ${order.listing_name} is ready to send.`, '/?view=orders', `payout-setup:${order.id}`);
   await send(sellerEmail, `Your money for ${order.listing_name} is waiting`,
     `<p><b>Your sale of ${esc(order.listing_name)} is complete, and your payout is ready to send.</b> We just need to know where.</p>
      <p>Connect your bank through Stripe in My Orders. It takes about 5 minutes. We'll send the money within a day of you finishing.</p>
@@ -92,6 +110,9 @@ async function pickupPaid(order) {
   const buyerName = order.shipping?.name || 'The buyer';
   const setup = await payoutNote(order.seller_id);
   await Promise.all([
+    tell(order.seller_id, `You sold ${order.listing_name}`, 'It\'s paid for. Message the buyer to arrange pickup.'),
+    tell(order.buyer_id, `Order confirmed: ${order.listing_name}`, 'Message the seller to arrange pickup. Your code is in My Orders.'),
+    missedOut(order),
     send(sellerEmail, `You sold ${order.listing_name}: arrange pickup`,
       `<p><b>Your ${esc(order.listing_name)} sold for ${usd(order.amount)}, for local pickup.</b> ${esc(buyerName)} has already paid.</p>
        <p><b>1.</b> In My Orders, tap <b>Message the buyer</b> and agree on a time and place.<br>
@@ -113,6 +134,8 @@ async function pickupPaid(order) {
 async function orderPickedUp(order) {
   const sellerEmail = await emailFor(order.seller_id);
   await Promise.all([
+    tell(order.seller_id, `Pickup confirmed: ${order.listing_name}`, `Your payout goes out on ${new Date(order.release_at).toDateString()}.`),
+    tell(order.buyer_id, `Picked up: ${order.listing_name}`, 'Enjoy it!'),
     send(sellerEmail, `Pickup confirmed: ${order.listing_name}`,
       `<p><b>The code matched, so ${esc(order.listing_name)} is officially sold.</b></p>
        <p>Your payout goes out on ${esc(new Date(order.release_at).toDateString())}. We hold every payment for a few days to protect against card fraud.</p>${messagesButton('View My Orders')}`),
@@ -125,6 +148,8 @@ async function orderPickedUp(order) {
 async function pickupReminder(order) {
   const sellerEmail = await emailFor(order.seller_id);
   await Promise.all([
+    tell(order.seller_id, `Arrange pickup for ${order.listing_name}`, 'It sold a week ago. Message the buyer to set a time.'),
+    tell(order.buyer_id, `Pick up ${order.listing_name}`, 'You bought it a week ago. Message the seller to set a time.'),
     send(sellerEmail, `Reminder: arrange pickup for ${order.listing_name}`,
       `<p>${esc(order.listing_name)} sold a week ago and hasn't been picked up. Message the buyer to set a time. You're paid after you enter their pickup code.</p>${messagesButton('Message the buyer')}`),
     send(order.buyer_email, `Reminder: pick up ${order.listing_name}`,
@@ -138,6 +163,21 @@ async function notPickedUpAlert(order) {
     `<p><b>This pickup order still hasn't been collected.</b> Both people were reminded at 7 days.</p>
      <p>Order: ${esc(order.id)}<br>Buyer: ${esc(order.buyer_email)}<br>Seller: ${esc(sellerEmail)}</p>
      <p>Contact both. If it isn't going ahead, refund the buyer in Stripe (payment ${esc(order.stripe_payment_intent_id)}).</p>`);
+}
+
+// People with an open or accepted offer on an item that just sold to someone else.
+async function missedOut(order) {
+  try {
+    const { data } = await supabaseAdmin.from('offers').select('buyer_id, status, expires_at')
+      .eq('listing_id', order.listing_id).in('status', ['pending', 'accepted']).gt('expires_at', new Date().toISOString());
+    const ids = [...new Set((data || []).map(o => o.buyer_id))].filter(id => id && id !== order.buyer_id);
+    for (const id of ids) {
+      await tell(id, `${order.listing_name} has sold`, 'Someone else bought it, so your offer is closed. You weren\'t charged.', '/?view=browse');
+      await send(await emailFor(id), `Sold: ${order.listing_name}`,
+        `<p><b>${esc(order.listing_name)} was bought by someone else</b>, so your offer is closed. You weren't charged.</p>
+         <p style="margin-top:20px;"><a href="${SITE}/?view=browse" style="background:#1E4FD6;color:#fff;padding:11px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Browse more gear</a></p>`);
+    }
+  } catch (err) { console.error('Offer notice failed', err); }
 }
 
 async function orderPaid(order) {
@@ -157,6 +197,9 @@ async function orderPaid(order) {
        ${shippingBlock(order.shipping)}
        <p>When you mark it shipped, choose the carrier and enter the tracking number. You're paid when the buyer confirms it arrived, or automatically a few days after the carrier shows it delivered. You'll receive the sale price minus LockerRoom's ${feePct}% fee${Number(order.shipping_amount) > 0 ? ', plus the full shipping amount' : ''}.</p>`;
   await Promise.all([
+    tell(order.seller_id, `You sold ${order.listing_name}`, 'Ship it within 3 days and add the tracking number.'),
+    tell(order.buyer_id, `Order confirmed: ${order.listing_name}`, 'The seller has 3 days to ship it. We\'ll tell you when it\'s on the way.'),
+    missedOut(order),
     send(sellerEmail, `You sold ${order.listing_name} — time to ship`, sellerBody + setup + button('Mark it shipped')),
     send(order.buyer_email, `Order confirmed: ${order.listing_name}`,
       `<p><b>Thanks for your order.</b> You paid ${usd(Number(order.amount) + Number(order.shipping_amount || 0) + Number(order.buyer_fee || 0))} for ${esc(order.listing_name)} (${usd(order.amount)}${Number(order.shipping_amount) > 0 ? ` + ${usd(order.shipping_amount)} shipping` : ''}${Number(order.buyer_fee) > 0 ? ` + ${usd(order.buyer_fee)} Buyer Protection` : ''}).</p>
@@ -180,6 +223,7 @@ const CARRIER_NAMES = { canada_post: 'Canada Post', ups: 'UPS', fedex: 'FedEx', 
 function carrierName(c) { return CARRIER_NAMES[c] ?? c ?? ''; }
 
 async function orderShipped(order) {
+  await tell(order.buyer_id, `Shipped: ${order.listing_name}`, `Tracking: ${carrierName(order.tracking_carrier)} ${order.tracking_number}`, '/?view=orders', `shipped:${order.id}`);
   await send(order.buyer_email, `Shipped: ${order.listing_name}`,
     `<p><b>Your ${esc(order.listing_name)} is on the way.</b></p>
      <p>Tracking: ${esc(carrierName(order.tracking_carrier))} ${esc(order.tracking_number)}</p>
@@ -189,6 +233,12 @@ async function orderShipped(order) {
 
 async function orderDelivered(order) {
   const by = order.release_at ? new Date(order.release_at).toDateString() : 'in a few days';
+  await tell(order.buyer_id, `Delivered: ${order.listing_name}`, 'Check it over, then confirm it arrived as described or report a problem.');
+  await tell(order.seller_id, `Delivered: ${order.listing_name}`, order.release_at ? `Your payout goes out by ${by} unless the buyer reports a problem.` : 'Your payout goes out in a few days unless the buyer reports a problem.');
+  await send(await emailFor(order.seller_id), `Delivered: ${order.listing_name}`,
+    `<p><b>${esc(order.listing_name)} has been delivered to your buyer.</b></p>
+     <p>Your payout goes out ${order.release_at ? `by ${esc(by)}` : 'in a few days'}, or sooner if they confirm it arrived, unless they report a problem.</p>
+     ${await payoutNote(order.seller_id)}${button('View My Orders')}`);
   await send(order.buyer_email, `Delivered: ${order.listing_name}`,
     `<p><b>${esc(carrierName(order.tracking_carrier) || 'The carrier')} shows your ${esc(order.listing_name)} as delivered.</b></p>
      <p>Give it a check. If it's as described, tap "It arrived as described" in My Orders. If anything's wrong, tap "Report a problem" before ${esc(by)}. After that, the seller is paid automatically.</p>
@@ -211,6 +261,7 @@ async function orderReleased(order) {
   const amount = order.transfer_amount != null
     ? `${(order.transfer_amount / 100).toFixed(2)} ${String(order.transfer_currency || 'usd').toUpperCase()}`
     : 'your payout';
+  await tell(order.seller_id, `You've been paid for ${order.listing_name}`, `${amount} is on its way to your bank.`);
   await send(sellerEmail, `Payment released for ${order.listing_name}`,
     `<p><b>${esc(amount)} is on its way to you</b> for ${esc(order.listing_name)}.</p>
      <p>Stripe sends it to your bank on your normal payout schedule. You can track it with "View payouts on Stripe" in My Orders.</p>
@@ -220,6 +271,11 @@ async function orderReleased(order) {
 async function orderProblem(order, reason) {
   const sellerEmail = await emailFor(order.seller_id);
   await Promise.all([
+    tell(order.seller_id, `Problem reported: ${order.listing_name}`, 'Your payout is on hold while we look into it. Check your email for details.'),
+    tell(order.buyer_id, `We're looking into ${order.listing_name}`, 'The seller\'s payout is on hold. We\'ll email you soon.'),
+    send(order.buyer_email, `We're looking into your order: ${order.listing_name}`,
+      `<p><b>There's a problem open on your order for ${esc(order.listing_name)}, and the seller's payout is on hold.</b></p>
+       <p>Reply to this email with photos or anything else that helps. We'll get back to you.</p>${button('View your order')}`),
     send(ADMIN, `Problem reported: ${order.listing_name} (order ${order.id})`,
       `<p><b>A buyer reported a problem.</b> The seller's payout is on hold.</p>
        <p>Order: ${esc(order.id)}<br>Item: ${esc(order.listing_name)} · ${usd(order.amount)}<br>Buyer: ${esc(order.buyer_email)}<br>Seller: ${esc(sellerEmail)}</p>
@@ -299,6 +355,8 @@ async function orderRefunded(order) {
   const sellerEmail = await emailFor(order.seller_id);
   const total = Number(order.amount) + Number(order.shipping_amount || 0) + Number(order.buyer_fee || 0);
   await Promise.all([
+    tell(order.buyer_id, `Refunded: ${order.listing_name}`, `${usd(total)} is going back to your original payment method.`),
+    tell(order.seller_id, `Order refunded: ${order.listing_name}`, 'The buyer was refunded, so there\'s no payout. If you haven\'t shipped it, please don\'t.'),
     send(order.buyer_email, `Refunded: ${order.listing_name}`,
       `<p><b>Your ${usd(total)} payment for ${esc(order.listing_name)} has been refunded.</b></p>
        <p>It goes back to your original payment method and usually shows up within 5 to 10 business days.</p>`),
@@ -310,6 +368,7 @@ async function orderRefunded(order) {
 
 async function shipReminder(order) {
   const sellerEmail = await emailFor(order.seller_id);
+  await tell(order.seller_id, `Time to ship ${order.listing_name}`, 'It sold 3 days ago. Add the tracking number once it\'s on its way.');
   await send(sellerEmail, `Reminder: ship ${order.listing_name}`,
     `<p><b>Your buyer is waiting on ${esc(order.listing_name)}.</b> It sold 3 days ago and isn't marked shipped yet.</p>
      <p>If it's on its way, add the carrier and tracking number in My Orders. That's what starts your payout. If something's come up, reply to this email so we can sort it out with the buyer.</p>
@@ -324,4 +383,4 @@ async function notShippedAlert(order) {
      <p>Contact the seller. If they can't ship, refund the buyer in Stripe (payment ${esc(order.stripe_payment_intent_id)}).</p>`);
 }
 
-module.exports = { payoutSetupNeeded, orderPickedUp, pickupReminder, notPickedUpAlert, payoutFailed, lossAlert, orderRefunded, shipReminder, notShippedAlert, newMessage, messageReported, filterAbuse, orderPaid, orderShipped, orderDelivered, shipmentAlert, orderReleased, orderProblem, labelFailed };
+module.exports = { tell, payoutSetupNeeded, orderPickedUp, pickupReminder, notPickedUpAlert, payoutFailed, lossAlert, orderRefunded, shipReminder, notShippedAlert, newMessage, messageReported, filterAbuse, orderPaid, orderShipped, orderDelivered, shipmentAlert, orderReleased, orderProblem, labelFailed };

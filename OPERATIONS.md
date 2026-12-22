@@ -104,3 +104,11 @@ Buyers can offer 50% to 99% of the asking price from the listing page. The selle
 - An accepted offer does not reserve the item. Anyone can still buy it at full price until someone pays.
 - Only that buyer gets the agreed price, and checkout looks it up on the server. Fees are worked out on the agreed price.
 - Look up offers: `select * from offers where listing_id = '...' order by created_at;` An order's `offer_id` shows which offer it used.
+
+## Notifications
+Every order, offer and message event adds to the bell on the site (`notifications` table) and sends an email.
+Messages email at most once every 30 minutes per conversation until they're read; offers and orders always email.
+If someone says they missed an email, check Resend → Emails for their address. The free plan stops at 100 emails a day, but the bell keeps working.
+
+## Sharing
+The Share button makes a story-sized picture of the listing (js/story.js). It always shows the public price, never a privately agreed one.

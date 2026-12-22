@@ -43,6 +43,7 @@ const PICKUP_ON = !!(window.LOCKERROOM_CONFIG || {}).PICKUP_ENABLED;
 let currentUser = null;     // Supabase user, or null if signed out / backend not configured
 let currentProfile = null;  // racer profile, from Supabase or localStorage depending on mode
 let pendingProofFile = null; // file staged in the sell form before the listing exists yet
+let viewAfterSignIn = null;       // where an email link was heading before they signed in
 let pendingViewAfterInit = null;  // e.g. 'orders' after returning from Stripe
 let pendingPayoutsRefresh = false; // Stripe onboarding link expired; make a new one
 let editing = null;                // the listing open on the Edit page
@@ -82,8 +83,14 @@ async function init(){
   rerenderAll();
   handleEmailLink();
   if (pendingPayoutsRefresh && currentUser) { startPayoutOnboarding(); return; }
-  if (pendingViewAfterInit === 'messages' && !currentUser) { openAuthModal(); notify('Sign in to read and reply to your messages.', 'info', 'Messages'); }
-  if (pendingViewAfterInit && currentUser) { switchView(pendingViewAfterInit); return; }
+  if (['messages', 'orders'].includes(pendingViewAfterInit) && !currentUser) {
+    // From an email link: ask them to sign in, then take them where the email pointed.
+    viewAfterSignIn = pendingViewAfterInit;
+    openAuthModal();
+    if (viewAfterSignIn === 'messages') notify('Sign in to read and reply to your messages.', 'info', 'Messages');
+    else notify('Sign in to see your order.', 'info', 'My Orders');
+  }
+  if (pendingViewAfterInit && (currentUser || pendingViewAfterInit === 'browse')) { switchView(pendingViewAfterInit); return; }
   openListingFromUrl();
 }
 
@@ -414,6 +421,7 @@ function clearOrdersView(){
   });
 }
 function onSignedInUserChanged(){
+  if (currentUser && viewAfterSignIn) { const v = viewAfterSignIn; viewAfterSignIn = null; switchView(v); return; }
   currentIdentity = null;
   renderSellIdentity();
   clearOrdersView();
@@ -918,7 +926,7 @@ function checkCheckoutRedirect(){
   const promoted = params.get('promoted');
   if (promoted === 'success') setTimeout(() => notify('Your listing now shows first in Browse with a ★ Featured badge. It can take a few seconds to appear.', 'success', "You're featured!"), 400);
   if (promoted === 'cancel') setTimeout(() => notify('No payment was made. You can feature your listing any time from its page.', 'info', 'Promotion cancelled'), 400);
-  if (params.get('view') === 'orders') pendingViewAfterInit = 'orders';
+  if (['orders', 'browse'].includes(params.get('view'))) pendingViewAfterInit = params.get('view');
   if (params.get('view') === 'messages') { pendingViewAfterInit = 'messages'; pendingConversationId = params.get('c'); params.delete('c'); }
   const payouts = params.get('payouts');
   if (payouts === 'return') {
@@ -1118,17 +1126,64 @@ async function askAboutListing(id){
   } catch (e) { notifyError(e.message, "Couldn't send your message"); }
 }
 
+// Share sheet for a listing: a story-sized picture plus the link.
 async function shareListing(id){
-  const l = listings.find(x => String(x.id) === String(id));
+  const l = listings.find(x => String(x.id) === String(id)); // the public price, never an agreed one
   const url = `${window.location.origin}/l/${id}`;
-  const title = l ? `${l.name} on LockerRoom` : 'LockerRoom';
+  if (!l) { try { await navigator.clipboard.writeText(url); notify('Paste it anywhere.', 'success', 'Link copied'); } catch (e) { notify(url, 'info', 'Copy this link'); } return; }
+  const wrap = document.createElement('div');
+  wrap.className = 'ui-dialog-backdrop';
+  wrap.innerHTML = `<div class="ui-dialog share-dialog" role="dialog" aria-modal="true" aria-label="Share this listing">
+    <div class="story-preview" aria-live="polite"><span>Making your story image…</span></div>
+    <div class="share-side">
+      <h3>Share this listing</h3>
+      <p class="share-how"></p>
+      <button class="btn btn-primary share-main" type="button" disabled>Share to Instagram</button>
+      <button class="btn btn-ghost share-copy" type="button">Copy link</button>
+      ${navigator.share ? '<button class="btn btn-ghost share-link-out" type="button">Send the link</button>' : ''}
+      <button class="link-btn ui-cancel" type="button">Close</button>
+    </div>
+  </div>`;
+  document.body.appendChild(wrap);
+  const $ = (q) => wrap.querySelector(q);
+  let imgUrl = null;
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey); if (imgUrl) URL.revokeObjectURL(imgUrl); };
+  document.addEventListener('keydown', onKey);
+  $('.ui-cancel').onclick = close;
+  wrap.addEventListener('click', e => { if (e.target === wrap) close(); });
+  const copy = () => navigator.clipboard ? navigator.clipboard.writeText(url).then(() => true, () => false) : Promise.resolve(false);
+  $('.share-copy').onclick = async () => { if (await copy()) notify('Paste it in a Link sticker, text or group chat.', 'success', 'Link copied'); else notify(url, 'info', 'Copy this link'); };
+  if ($('.share-link-out')) $('.share-link-out').onclick = () => navigator.share({ title: `${l.name} on LockerRoom`, url }).catch(() => {});
+
+  const main = $('.share-main'), how = $('.share-how');
   try {
-    if (navigator.share) { await navigator.share({ title, url }); return; }
-    await navigator.clipboard.writeText(url);
-    notify('Paste it into a group chat, Instagram story or text.', 'success', 'Link copied');
+    const blob = await StoryImage.make({
+      name: l.name, photo: l.photos && l.photos[0] ? mediaUrl(l.photos[0]) : null, meta: l.meta,
+      price: fmtMoney(totalWithFee(l.price)), was: l.wasPrice ? fmtMoney(totalWithFee(l.wasPrice)) : null, proof: !!l.proof,
+    });
+    if (!wrap.isConnected) return;
+    imgUrl = URL.createObjectURL(blob);
+    $('.story-preview').innerHTML = `<img src="${imgUrl}" alt="Story image for ${esc(l.name)}">`;
+    const fileName = `lockerroom-${(l.name || 'gear').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'gear'}.jpg`;
+    const file = new File([blob], fileName, { type: 'image/jpeg' });
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
+      how.innerHTML = 'Pick <b>Instagram</b>, then <b>Story</b>. We copy the link too, so you can add a <b>Link sticker</b> and paste it.';
+      main.onclick = () => { copy(); navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') notify('Press and hold the image to save it, then add it to your story.', 'info', "Couldn't open sharing"); }); };
+    } else {
+      how.innerHTML = touch
+        ? 'Save the image and add it to your story. Then add a <b>Link sticker</b> and paste the link.'
+        : 'To post straight to your story, open this listing on your phone and tap Share. Or save the image here.';
+      main.textContent = 'Save image';
+      main.onclick = () => { const a = document.createElement('a'); a.href = imgUrl; a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); };
+    }
+    main.disabled = false;
   } catch (e) {
-    if (e && e.name === 'AbortError') return;
-    notify(url, 'info', 'Copy this link');
+    console.error(e);
+    if (!wrap.isConnected) return;
+    $('.story-preview').remove(); main.remove();
+    how.textContent = "The story image couldn't be made, but you can still share the link.";
   }
 }
 
@@ -1197,6 +1252,7 @@ function renderMyListing(r){
   const actions = r.status === 'active' ? `
       <button class="btn btn-primary" onclick="openEditListing('${r.id}')">Edit</button>
       <button ${ghost} onclick="showDetail('${r.id}')">View</button>
+      <button ${ghost} onclick="shareListing('${r.id}')">Share</button>
       <button ${ghost} onclick="promoteListing('${r.id}')">${featured ? 'Extend feature' : '★ Feature'}</button>
       <button class="link-btn danger" onclick="removeMyListing('${r.id}')">Take down</button>`
     : r.status === 'removed' && r.name ? `<button ${ghost} onclick="relistMyListing('${r.id}')">Put back up</button>`
@@ -2129,10 +2185,83 @@ function setDeals(offers){
   if (before !== JSON.stringify(myDeals) && id && document.getElementById('view-detail').classList.contains('active')) showDetail(id, { fromUrl: true });
 }
 async function refreshUnreadBadge(){
+  refreshBell();
   if (!currentUser || !Backend.isConfigured) { setUnreadBadge(0); setDeals([]); return; }
   try { const d = await msgApi('/api/messages'); setUnreadBadge(d.unread); setDeals(d.offers); } catch (e) { /* quiet */ }
   if (!unreadPollTimer) unreadPollTimer = setInterval(() => { if (!document.hidden && currentUser) refreshUnreadBadge(); }, 60000);
 }
+
+/* ---------------- Notifications (the bell) ---------------- */
+let bellItems = [];
+let bellSeen = null; // ids already known, so new arrivals pop up once. null until the first load.
+let bellUser = null;
+
+async function refreshBell(){
+  const wrap = document.getElementById('bell-wrap');
+  const uid = currentUser && Backend.isConfigured ? currentUser.id : null;
+  wrap.hidden = !uid;
+  if (uid !== bellUser) { bellUser = uid; bellItems = []; bellSeen = null; toggleBell(false); renderBell(); }
+  if (!uid) return;
+  try {
+    const items = await Backend.getNotifications(uid);
+    if (uid !== bellUser) return;
+    const key = (n) => `${n.id}|${n.created_at}`; // a replaced one keeps its id but gets a new time
+    const fresh = bellSeen ? items.filter(n => !n.read_at && !bellSeen.has(key(n))) : [];
+    bellSeen = new Set(items.map(key));
+    bellItems = items;
+    renderBell();
+    const openThreadNow = document.getElementById('view-messages').classList.contains('active') && activeConversationId;
+    fresh.filter(n => !(openThreadNow && n.link.includes(activeConversationId))).slice(0, 2).forEach(n => notify(n.body || '', 'info', n.title));
+  } catch (e) { /* quiet: the next check tries again */ }
+}
+
+function timeAgo(iso){
+  const m = Math.floor((Date.now() - Date.parse(iso)) / 60000);
+  return m < 1 ? 'Just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} hr ago` : m < 10080 ? `${Math.floor(m / 1440)} day${m < 2880 ? '' : 's'} ago` : fmtDate(iso);
+}
+
+function renderBell(){
+  const unread = bellItems.filter(n => !n.read_at).length;
+  const badge = document.getElementById('bell-badge');
+  badge.hidden = !unread; badge.textContent = unread > 9 ? '9+' : String(unread || '');
+  document.getElementById('bell-btn').setAttribute('aria-label', unread ? `Notifications, ${unread} new` : 'Notifications');
+  document.getElementById('bell-panel').innerHTML = `<h3>Notifications</h3>${bellItems.length
+    ? `<div class="bell-list">${bellItems.map(n => `<button type="button" class="bell-item${n.read_at ? '' : ' is-new'}" onclick="openNotification('${esc(n.id)}')"><b>${esc(n.title)}</b>${n.body ? `<span>${esc(n.body)}</span>` : ''}<small>${timeAgo(n.created_at)}</small></button>`).join('')}</div>`
+    : '<p class="bell-empty">Nothing yet. Offers, messages, sales and shipping updates show up here, and we email you too.</p>'}`;
+}
+
+function toggleBell(force){
+  const panel = document.getElementById('bell-panel');
+  const open = typeof force === 'boolean' ? force : panel.hidden;
+  if (open === !panel.hidden) return;
+  panel.hidden = !open;
+  document.getElementById('bell-btn').setAttribute('aria-expanded', String(open));
+  if (open) { toggleMobileMenu(false); renderBell(); return; }
+  // Closing it marks what was on screen as read.
+  markBellRead(bellItems.filter(n => !n.read_at));
+}
+function markBellRead(items){
+  if (!items.length) return;
+  const now = new Date().toISOString();
+  items.forEach(n => { n.read_at = now; });
+  renderBell();
+  Backend.markNotificationsRead(items.map(n => n.id)).catch(() => {});
+}
+
+function openNotification(id){
+  const n = bellItems.find(x => x.id === id);
+  if (!n) return;
+  toggleBell(false);
+  const u = new URL(n.link, window.location.origin);
+  const view = u.searchParams.get('view');
+  if (view === 'messages') { pendingConversationId = u.searchParams.get('c'); switchView('messages'); }
+  else if (['orders', 'browse', 'listings'].includes(view)) switchView(view);
+  else if (u.origin === window.location.origin) window.location.href = u.href;
+}
+document.addEventListener('click', (e) => { if (!e.target.closest('#bell-wrap')) toggleBell(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleBell(false); });
+// Coming back to the tab checks right away instead of waiting for the next minute.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && currentUser) refreshUnreadBadge(); });
 
 /* ---------------- Mobile menu ---------------- */
 function toggleMobileMenu(force){

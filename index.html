@@ -49,7 +49,14 @@
       <button onclick="openAuthModal()"><span id="auth-nav-label">Sign In</span></button>
     </nav>
     <div class="nav-right">
-      <button class="nav-cta" data-view="sell">List Your Gear</button>
+      <button class="nav-cta" data-view="sell" aria-label="List your gear"><span class="cta-long">List Your Gear</span><span class="cta-short">Sell</span></button>
+      <div class="bell-wrap" id="bell-wrap" hidden>
+        <button class="bell-btn" id="bell-btn" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="bell-panel" onclick="toggleBell()">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>
+          <span class="nav-badge" id="bell-badge" hidden></span>
+        </button>
+        <div class="bell-panel" id="bell-panel" role="region" aria-label="Notifications" hidden></div>
+      </div>
       <button class="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" onclick="toggleMobileMenu()">
         <span></span><span></span><span></span>
       </button>
@@ -795,6 +802,7 @@
 <script src="/js/backend.js"></script>
 <script src="/js/fit-confidence.js"></script>
 <script src="/js/contact-filter.js"></script>
+<script src="/js/story.js"></script>
 <script src="/js/app.js"></script>
 </body>
 </html>
