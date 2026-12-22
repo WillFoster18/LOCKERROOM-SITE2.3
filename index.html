@@ -42,6 +42,7 @@
       <button data-view="browse" class="navbtn">Browse</button>
       <button data-view="proof" class="navbtn">Proof Runs</button>
       <button data-view="sell" class="navbtn">Sell</button>
+      <button data-view="listings" class="navbtn" id="listings-nav" style="display:none;">My Listings</button>
       <button data-view="messages" class="navbtn" id="messages-nav" style="display:none;">Messages<span class="nav-badge" id="messages-badge" hidden></span></button>
       <button data-view="orders" class="navbtn" id="orders-nav" style="display:none;">My Orders</button>
       <button onclick="openProfileModal()"><span id="profile-nav-label">Racer Profile</span></button>
@@ -331,6 +332,31 @@
         <h2>Report a problem.</h2>
         <p>If a listing looks wrong, an item isn't as described, or something else goes wrong, <a href="mailto:support@shoplockerroom.com?subject=LockerRoom%20report">email us</a> and we'll look into it.</p>
       </div>
+    </div>
+  </section>
+</div>
+
+<!-- ============ MY LISTINGS ============ -->
+<div class="view" id="view-listings">
+  <section style="padding-top:44px;">
+    <div class="wrap">
+      <div class="section-head listings-head">
+        <div><div class="eyebrow">Your account</div>
+        <h2>My Listings</h2></div>
+        <button class="btn btn-primary" data-view="sell">List more gear</button>
+      </div>
+      <div id="my-listings"><p class="muted">Loading…</p></div>
+    </div>
+  </section>
+</div>
+
+<!-- ============ EDIT LISTING ============ -->
+<div class="view" id="view-edit">
+  <section style="padding-top:44px;">
+    <div class="wrap edit-wrap">
+      <div class="breadcrumb"><button onclick="switchView('listings')">← MY LISTINGS</button></div>
+      <h2 class="edit-title">Edit listing</h2>
+      <div id="edit-listing"></div>
     </div>
   </section>
 </div>

@@ -45,6 +45,7 @@ let currentProfile = null;  // racer profile, from Supabase or localStorage depe
 let pendingProofFile = null; // file staged in the sell form before the listing exists yet
 let pendingViewAfterInit = null;  // e.g. 'orders' after returning from Stripe
 let pendingPayoutsRefresh = false; // Stripe onboarding link expired; make a new one
+let editing = null;                // the listing open on the Edit page
 let pendingCheckoutCancel = null;  // order id, after backing out of Stripe Checkout
 let pendingConversationId = null;  // from a "new message" email link
 
@@ -120,6 +121,7 @@ async function loadListings(){
         name: row.name,
         meta: row.meta || '',
         price: row.price,
+        wasPrice: Number(row.previous_price) > Number(row.price) ? Number(row.previous_price) : null,
         shipCa: row.ship_ca == null ? null : Number(row.ship_ca),
         shipUs: row.ship_us == null ? null : Number(row.ship_us),
         parcel: row.parcel || null,
@@ -416,6 +418,10 @@ function onSignedInUserChanged(){
   renderSellIdentity();
   clearOrdersView();
   clearMessagesView();
+  editing = null;
+  document.getElementById('my-listings').innerHTML = '<p class="muted">Loading…</p>';
+  document.getElementById('edit-listing').innerHTML = '';
+  if (['view-listings', 'view-edit'].some(id => document.getElementById(id).classList.contains('active'))) switchView(currentUser ? 'listings' : 'home');
   if (document.getElementById('view-messages')?.classList.contains('active')) { if (currentUser) loadMessagesView(); else switchView('home'); }
   const ordersActive = document.getElementById('view-orders')?.classList.contains('active');
   if (!ordersActive) return;
@@ -430,6 +436,8 @@ function updateAuthNav(){
   label.parentElement.title = currentUser ? `Signed in as ${currentUser.email}` : '';
   const ordersNav = document.getElementById('orders-nav');
   if (ordersNav) ordersNav.style.display = currentUser ? '' : 'none';
+  const listingsNav = document.getElementById('listings-nav');
+  if (listingsNav) listingsNav.style.display = currentUser ? '' : 'none';
   const messagesNav = document.getElementById('messages-nav');
   if (messagesNav) messagesNav.style.display = currentUser ? '' : 'none';
   refreshUnreadBadge();
@@ -555,6 +563,10 @@ const BUYER_FEE = { rate: 0.02, min: 3, max: 12 };
 function buyerFeeFor(price){ return Math.round(Math.min(BUYER_FEE.max, Math.max(BUYER_FEE.min, Number(price) * BUYER_FEE.rate)) * 100) / 100; }
 function fmtMoney(n){ return `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`; }
 function protectionOn(){ return true; } // Buyer Protection is included on every order
+// The all-in price, with the old one crossed out after a price drop.
+function priceHtml(l){
+  return l.wasPrice ? `${fmtMoney(totalWithFee(l.price))} <s class="was-price"><span class="sr-only">was </span>${fmtMoney(totalWithFee(l.wasPrice))}</s>` : fmtMoney(totalWithFee(l.price));
+}
 function totalWithFee(price){ return Math.round((Number(price) + buyerFeeFor(price)) * 100) / 100; }
 
 const PROTECTION_COPY = {
@@ -599,14 +611,14 @@ function renderCard(l, i){
   const cover = l.photos && l.photos[0];
   return `<div class="card${l.featured ? ' card-featured' : ''}" onclick="showDetail('${l.id}')">
     <div class="card-img${cover ? ' has-photo' : ''}" style="background:${cover ? `url('${mediaUrl(cover)}')` : grad(i)}">
-      <span class="bib-tag">BIB ${esc(l.bib)}</span>${l.featured ? `<span class="featured-tag">★ Featured</span>` : ''}${isSample(l) ? `<span class="sample-tag">Sample</span>` : ''}${cover ? '' : esc(l.name.split(' ').slice(0,2).join(' '))}
+      <span class="bib-tag">BIB ${esc(l.bib)}</span>${l.featured ? `<span class="featured-tag">★ Featured</span>` : l.wasPrice ? `<span class="featured-tag drop-tag">Price drop</span>` : ''}${isSample(l) ? `<span class="sample-tag">Sample</span>` : ''}${cover ? '' : esc(l.name.split(' ').slice(0,2).join(' '))}
     </div>
     <div class="card-body">
       <div class="cat">${esc(l.cat)}${l.team ? `<span class="team-badge">Verified Team</span>` : ''}</div>
       <h3>${esc(l.name)}</h3>
       <div class="meta">${esc(l.meta)}</div>
       <div class="card-foot">
-        <span class="price">${fmtMoney(totalWithFee(l.price))}<small class="price-note">incl. Buyer Protection</small></span>
+        <span class="price">${priceHtml(l)}<small class="price-note">incl. Buyer Protection</small></span>
         ${fitChipHtml(l)}
       </div>
       ${shipSummary(l) ? `<div class="card-ship">${shipSummary(l)}</div>` : ''}
@@ -699,7 +711,7 @@ function renderFeedSlide(entry, i){
       </div>
       <div class="feed-listing-name">${esc(l.name)}${isSample(l) ? ' <span class="sample-tag" style="position:static; vertical-align:middle;">Sample</span>' : ''}</div>
       <div class="feed-meta-row">
-        <span class="feed-price">${fmtMoney(totalWithFee(l.price))}</span>
+        <span class="feed-price">${priceHtml(l)}</span>
         ${fit.score != null ? `<span class="feed-fit-chip">${fit.score.toFixed(0)} Fit</span>` : ''}
       </div>
       <div class="feed-actions">
@@ -786,7 +798,7 @@ async function showDetail(id, opts = {}){
     <div class="detail-info">
       <div class="cat">${esc(l.cat)}</div>
       <h1>${esc(l.name)}</h1>
-      <div class="price-row"><span class="price">${fmtMoney(totalWithFee(l.price))}</span>${fit.score != null ? `<span class="fit-chip">${fit.score.toFixed(0)} Fit Confidence</span>` : ''}</div>
+      <div class="price-row"><span class="price">${priceHtml(l)}</span>${l.wasPrice ? `<span class="drop-chip">Price drop · save ${fmtMoney(Math.round((totalWithFee(l.wasPrice) - totalWithFee(l.price)) * 100) / 100)}</span>` : ''}${fit.score != null ? `<span class="fit-chip">${fit.score.toFixed(0)} Fit Confidence</span>` : ''}</div>
       <div class="price-breakdown">${fmtMoney(l.price)} item + ${fmtMoney(buyerFeeFor(l.price))} Buyer Protection${l.parcel && !l.shipsTo.length ? '' : ' · shipping calculated at checkout'}</div>
       <div class="seller-row">
         <div class="seller-avatar">${esc(initialsFor(l.seller))}</div>
@@ -796,7 +808,7 @@ async function showDetail(id, opts = {}){
         ${l.featured
           ? `<span class="featured-status">★ Featured until ${fmtDate(l.featuredUntil)}</span><button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="promoteListing('${l.id}')">Extend</button>`
           : `<button class="btn btn-primary" onclick="promoteListing('${l.id}')">★ Feature this listing</button>`}
-        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="editListingPrice('${l.id}')">Change price</button>
+        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="openEditListing('${l.id}')">Edit listing</button>
         <button class="btn btn-ghost" style="color:#A12020; border-color:#F1B5B5;" onclick="removeMyListing('${l.id}')">Remove listing</button>
       </div>` : ''}
       <ul class="spec-list">
@@ -816,7 +828,7 @@ async function showDetail(id, opts = {}){
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Shipping not set up for this listing</button>`
           : `${shipChoiceHtml(l)}${protectionHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — ${fmtMoney(totalWithFee(l.price))} + shipping</button>`}
         ${!isSample(l) && !(currentUser && l.sellerId === currentUser.id) ? `<p class="legal-agree" style="margin-top:10px; width:100%;">Used gear, sold by an independent seller. By buying, you agree to the <a href="#" data-view="terms" onclick="event.preventDefault(); switchView('terms')">Terms</a> and <a href="#" onclick="event.preventDefault(); switchView('refunds')">Buyer Protection Policy</a>.</p>` : ''}
-        <button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="askAboutListing('${l.id}')">Message Seller</button>
+        ${currentUser && l.sellerId === currentUser.id ? '' : `<button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="askAboutListing('${l.id}')">Message Seller</button>`}
       </div>
     </div>
   `;
@@ -991,7 +1003,7 @@ async function handleListingSubmit(event){
   const pickupOnly = pickup && !shipsTo.length;
   if (!shipsTo.length && !pickup) { notify(PICKUP_ON ? 'Tick Canada, the US, local pickup, or any mix.' : 'Tick Canada, the US, or both.', 'info', 'How will buyers get it?'); return; }
   const v = (id) => f.querySelector(id).value.trim();
-  const shipFrom = { city: v('#sf-city'), state: v('#sf-state').toUpperCase(), zip: v('#sf-zip').toUpperCase(), country: f.querySelector('#sf-country').value };
+  const shipFrom = { city: v('#sf-city'), state: regionCode(v('#sf-state')), zip: v('#sf-zip').toUpperCase(), country: f.querySelector('#sf-country').value };
   if (shipFrom.city.length < 2 || shipFrom.state.length < 2) { notify('Add the city and province or state the gear is in.', 'info', 'Where is it?'); return; }
   const zipOk = shipFrom.country === 'CA' ? /^[A-Z]\d[A-Z][ -]?\d[A-Z]\d$/.test(shipFrom.zip) : /^\d{5}(-\d{4})?$/.test(shipFrom.zip);
   if (!pickupOnly && !zipOk) { notify(shipFrom.country === 'CA' ? 'Add your postal code, like M4V 1C4. It stays private.' : 'Add your ZIP code, like 13617. It stays private.', 'info', 'Postal code needed'); return; }
@@ -1049,7 +1061,7 @@ async function handleListingSubmit(event){
     togglePickupFields();
     document.getElementById('sell-proof-preview').innerHTML = '';
     document.getElementById('sell-photos-preview').innerHTML = '';
-    switchView('browse');
+    switchView('listings');
     offerPayoutSetup();
   } catch (err) {
     notifyError(err.message, "Couldn't publish your listing");
@@ -1072,12 +1084,12 @@ function showDetailPhoto(thumb, url){
 }
 
 async function removeMyListing(listingId){
-  if (!(await askConfirm('Remove this listing?', "Buyers won't see it anymore. You can always list it again.", { confirmText: 'Remove listing', danger: true }))) return;
+  if (!(await askConfirm('Remove this listing?', "Buyers won't see it anymore. You can put it back up from My Listings.", { confirmText: 'Remove listing', danger: true }))) return;
   try {
     await Backend.removeListing(listingId);
     await loadListings();
     rerenderAll();
-    switchView('browse');
+    switchView('listings');
     notify('Your listing has been taken down.', 'success', 'Listing removed');
   } catch (e) { notifyError(e.message, "Couldn't remove the listing"); }
 }
@@ -1141,19 +1153,215 @@ function pickPromotion(l){
   });
 }
 
-async function editListingPrice(listingId){
-  const l = listings.find(x => String(x.id) === String(listingId));
-  const input = await askInput('Change your price', 'New asking price in USD.', { value: l ? l.price : '', placeholder: 'e.g. 450' });
-  if (input === null) return;
-  const price = parsePrice(input);
-  if (!(price >= 1 && price <= 20000)) { notify('Enter a price in US dollars, for example 480 or 1,200.', 'info', 'Check the price'); return; }
+/* ---------------- My Listings ---------------- */
+const REGION_CODES = { alberta:'AB', 'british columbia':'BC', manitoba:'MB', 'new brunswick':'NB', newfoundland:'NL', 'newfoundland and labrador':'NL', 'nova scotia':'NS', ontario:'ON', 'prince edward island':'PE', quebec:'QC', 'québec':'QC', saskatchewan:'SK', yukon:'YT', alabama:'AL', alaska:'AK', arizona:'AZ', arkansas:'AR', california:'CA', colorado:'CO', connecticut:'CT', delaware:'DE', florida:'FL', georgia:'GA', hawaii:'HI', idaho:'ID', illinois:'IL', indiana:'IN', iowa:'IA', kansas:'KS', kentucky:'KY', louisiana:'LA', maine:'ME', maryland:'MD', massachusetts:'MA', michigan:'MI', minnesota:'MN', mississippi:'MS', missouri:'MO', montana:'MT', nebraska:'NE', nevada:'NV', 'new hampshire':'NH', 'new jersey':'NJ', 'new mexico':'NM', 'new york':'NY', 'north carolina':'NC', 'north dakota':'ND', ohio:'OH', oklahoma:'OK', oregon:'OR', pennsylvania:'PA', 'rhode island':'RI', 'south carolina':'SC', 'south dakota':'SD', tennessee:'TN', texas:'TX', utah:'UT', vermont:'VT', virginia:'VA', washington:'WA', 'west virginia':'WV', wisconsin:'WI', wyoming:'WY' };
+function regionCode(v){ const s = String(v || '').trim(); return REGION_CODES[s.toLowerCase()] || s.toUpperCase(); }
+
+let myListings = [];
+const LISTING_STATUS = { active: ['For sale', 'good'], reserved: ['Buyer checking out', 'warn'], sold: ['Sold', ''], removed: ['Taken down', ''] };
+
+async function loadMyListings(){
+  if (!currentUser) { openAuthModal(); return; }
+  const who = currentUser.id;
+  const el = document.getElementById('my-listings');
+  let rows;
+  try { rows = await Backend.getMyListings(who); }
+  catch (e) { el.innerHTML = `<p class="muted">Couldn't load your listings. Try again in a moment.</p>`; return; }
+  if (!currentUser || currentUser.id !== who) return;
+  myListings = rows;
+  if (!rows.length) {
+    el.innerHTML = `<div class="empty-state"><h3>Nothing listed yet</h3><p>List a pair of skis, boots, a suit or anything else you race in. It's free.</p><button class="btn btn-primary" onclick="switchView('sell')">List Your Gear</button></div>`;
+    return;
+  }
+  const order = { active: 0, reserved: 0, sold: 1, removed: 2 };
+  rows.sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3));
+  el.innerHTML = rows.map(renderMyListing).join('');
+}
+
+function renderMyListing(r){
+  const [label, cls] = LISTING_STATUS[r.status] || [r.status, ''];
+  const cover = r.photos && r.photos[0];
+  const was = Number(r.previous_price) > Number(r.price) ? ` <s class="was-price">${fmtMoney(r.previous_price)}</s>` : '';
+  const featured = r.featured_until && Date.parse(r.featured_until) > Date.now();
+  const ghost = 'class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);"';
+  const actions = r.status === 'active' ? `
+      <button class="btn btn-primary" onclick="openEditListing('${r.id}')">Edit</button>
+      <button ${ghost} onclick="showDetail('${r.id}')">View</button>
+      <button ${ghost} onclick="promoteListing('${r.id}')">${featured ? 'Extend feature' : '★ Feature'}</button>
+      <button class="link-btn danger" onclick="removeMyListing('${r.id}')">Take down</button>`
+    : r.status === 'removed' && r.name ? `<button ${ghost} onclick="relistMyListing('${r.id}')">Put back up</button>`
+    : r.status === 'sold' ? `<button ${ghost} onclick="switchView('orders')">View order</button>` : '';
+  return `<div class="my-listing${r.status === 'removed' ? ' is-off' : ''}">
+    <div class="my-listing-photo" ${cover ? `style="background-image:url('${mediaUrl(cover)}')"` : ''}></div>
+    <div class="my-listing-info">
+      <span class="order-status ${cls}">${esc(label)}</span>
+      <h4>${esc(r.name || 'Untitled listing')}</h4>
+      <div class="order-meta">Your price: <b>${fmtMoney(r.price)}</b>${was} · Listed ${fmtDate(r.created_at)}${r.has_proof_run ? ' · Proof Run' : ''}${featured ? ` · ★ Featured until ${fmtDate(r.featured_until)}` : ''}</div>
+      ${r.status === 'reserved' ? '<div class="order-meta">Someone is paying right now, so it can\'t be edited. It comes back if they don\'t finish.</div>' : ''}
+      ${r.status === 'active' && !r.has_proof_run ? `<div class="order-meta"><button class="link-btn" onclick="openEditListing('${r.id}', 'edit-proof')">Add a Proof Run video</button></div>` : ''}
+    </div>
+    <div class="my-listing-actions">${actions}</div>
+  </div>`;
+}
+
+async function relistMyListing(id){
   try {
-    await Backend.updateListingPrice(listingId, price);
-    await loadListings();
-    rerenderAll();
-    showDetail(listingId);
-    notify(`Now listed at $${price}.`, 'success', 'Price updated');
-  } catch (e) { notifyError(e.message, "Couldn't update the price"); }
+    await Backend.updateListing(id, { status: 'active' });
+    await loadListings(); rerenderAll(); loadMyListings();
+    notify('Racers can find it in Browse again.', 'success', 'Back up for sale');
+  } catch (e) { notifyError(e.message, "Couldn't put it back up"); }
+}
+
+const SEASON_OPTIONS = [['0', 'Never used'], ['0.5', 'Less than 1'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5 or more']];
+const CONDITIONS = ['Like New', 'Light Race Wear', 'Moderate Race Wear', 'Well Raced'];
+
+async function openEditListing(id, focusId){
+  if (!currentUser) { openAuthModal(); return; }
+  let r;
+  try { r = (await Backend.getMyListings(currentUser.id)).find(x => String(x.id) === String(id)); }
+  catch (e) { notifyError(e.message, "Couldn't open the listing"); return; }
+  if (!r) return;
+  if (r.status !== 'active') { notify(r.status === 'reserved' ? 'A buyer is checking out right now. Try again in a few minutes.' : 'Only listings that are for sale can be edited.', 'info', "Can't edit this one"); return; }
+  const clips = r.has_proof_run ? await Backend.getProofRunsForListing(id) : [];
+  // photos: { url } for ones already saved, { file, preview } for new ones
+  editing = { row: r, photos: (r.photos || []).map(url => ({ url })), clip: clips[0] ? clips[0].video_url : null, newVideo: null, removeVideo: false };
+  const raw = r.raw || {};
+  const specValue = (name) => ((r.specs || []).find(s => s[0] === name) || [])[1];
+  const condition = specValue('Condition') || String(r.meta || '').split(' · ')[1] || '';
+  const ships = r.ships_to || [];
+  const opt = (value, label, on) => `<option value="${esc(value)}"${on ? ' selected' : ''}>${esc(label)}</option>`;
+  document.getElementById('edit-listing').innerHTML = `
+    <form class="sell-form" onsubmit="saveListingEdits(event)">
+      <div class="full"><label for="edit-name">Title</label><input type="text" id="edit-name" maxlength="120" value="${esc(r.name)}">
+        <p class="field-hint">Wrong category or size? Take it down and list it again so fit scores stay right.</p></div>
+      <div><label for="edit-price">Asking price (USD)</label><input type="text" inputmode="decimal" id="edit-price" value="${esc(Number(r.price))}" oninput="showDropPreview()">
+        <p class="field-hint" id="edit-drop"></p></div>
+      <div><label for="edit-condition">Condition</label><select id="edit-condition">${CONDITIONS.map(c => opt(c, c, c === condition)).join('')}</select></div>
+      <div><label for="edit-seasons">Seasons used</label><select id="edit-seasons">${raw.seasonsUsed == null ? opt('', 'Choose…', true) : ''}${SEASON_OPTIONS.map(([v, l]) => opt(v, l, raw.seasonsUsed != null && Number(v) === Number(raw.seasonsUsed))).join('')}</select></div>
+      <div class="full ship-fields"><label>How buyers get it</label>
+        <div class="ship-to-checks">
+          <label><input type="checkbox" id="edit-ca" ${ships.includes('CA') ? 'checked' : ''}> Ship to Canada</label>
+          <label><input type="checkbox" id="edit-us" ${ships.includes('US') ? 'checked' : ''}> Ship to the US</label>
+          ${PICKUP_ON ? `<label><input type="checkbox" id="edit-pickup" ${r.pickup ? 'checked' : ''}> Local pickup</label>` : ''}
+        </div></div>
+      <div class="full"><label for="edit-notes">Notes for buyers</label><textarea rows="4" id="edit-notes" maxlength="600">${esc(raw.notes || '')}</textarea></div>
+      <div class="full"><label>Photos</label>
+        <div id="edit-photos" class="edit-photos"></div>
+        <label class="btn btn-ghost edit-file">Add photos<input type="file" id="edit-photo-input" accept="image/jpeg,image/png,image/webp" multiple onchange="addEditPhotos(this)"></label>
+        <p class="field-hint">Up to 6. The first one is the cover.</p></div>
+      <div class="full" id="edit-proof"><label>Proof Run video</label><div id="edit-proof-box"></div></div>
+      <div class="full edit-actions"><button class="btn btn-primary" type="submit" id="edit-save">Save changes</button><button class="btn btn-ghost" type="button" style="color:var(--navy); border-color:var(--frost);" onclick="switchView('listings')">Cancel</button></div>
+    </form>`;
+  renderEditPhotos(); renderEditProof(); showDropPreview();
+  switchView('edit');
+  if (focusId) document.getElementById(focusId)?.scrollIntoView({ block: 'center' });
+}
+
+// Mirrors the database rule (track_price_drop), so sellers know what buyers will see.
+function showDropPreview(){
+  const out = document.getElementById('edit-drop');
+  const now = Number(editing.row.price);
+  const next = parsePrice(document.getElementById('edit-price').value);
+  if (!(next >= 1) || next === now) { out.textContent = 'Lower it and buyers see the old price crossed out.'; return; }
+  const raised = editing.row.price_raised_at && Date.now() - Date.parse(editing.row.price_raised_at) < 14 * 86400000;
+  if (next > now) out.textContent = "Raising the price. If you lower it again within 14 days, it won't show as a price drop.";
+  else if (raised) out.textContent = "You raised this price in the last 14 days, so it won't show as a price drop.";
+  else if (next < now * 0.3) out.textContent = "That's a very big change, so it saves as a correction, not a price drop.";
+  else { const was = Number(editing.row.previous_price) > now ? Number(editing.row.previous_price) : now; out.innerHTML = `Buyers will see <b>${fmtMoney(totalWithFee(next))}</b> <s class="was-price">${fmtMoney(totalWithFee(was))}</s> with a Price drop badge.`; }
+}
+
+function renderEditPhotos(){
+  document.getElementById('edit-photos').innerHTML = editing.photos.map((p, i) => `<div class="edit-photo">
+      <img src="${p.url ? mediaUrl(p.url) : p.preview}" alt="Photo ${i + 1}">
+      ${i === 0 ? '<span class="edit-cover">Cover</span>' : `<button type="button" class="edit-cover" onclick="makeCover(${i})">Make cover</button>`}
+      <button type="button" class="edit-remove" aria-label="Remove photo ${i + 1}" onclick="dropEditPhoto(${i})">&times;</button>
+    </div>`).join('');
+}
+function makeCover(i){ editing.photos.unshift(editing.photos.splice(i, 1)[0]); renderEditPhotos(); }
+function dropEditPhoto(i){ editing.photos.splice(i, 1); renderEditPhotos(); }
+function addEditPhotos(input){
+  const files = Array.from(input.files || []);
+  const room = 6 - editing.photos.length;
+  if (files.length > room) notify('Listings can have up to 6 photos. Remove one to make room.', 'info', 'Photo limit');
+  files.slice(0, Math.max(0, room)).forEach(file => editing.photos.push({ file, preview: URL.createObjectURL(file) }));
+  input.value = '';
+  renderEditPhotos();
+}
+
+function renderEditProof(){
+  const box = document.getElementById('edit-proof-box');
+  const src = editing.newVideo ? editing.newVideo.preview : !editing.removeVideo && editing.clip ? mediaUrl(editing.clip) : null;
+  box.innerHTML = `${src ? `<video src="${src}" controls playsinline preload="metadata" class="edit-video"></video>` : '<p class="field-hint" style="margin-top:0;">Show this exact gear being skied. 10 to 20 seconds is plenty (up to 50 MB).</p>'}
+    <div class="edit-actions"><label class="btn btn-ghost edit-file">${src ? 'Replace video' : 'Add a video'}<input type="file" accept="video/*" onchange="pickEditVideo(this)"></label>
+    ${src ? '<button type="button" class="link-btn danger" onclick="clearEditVideo()">Remove video</button>' : ''}</div>`;
+}
+function pickEditVideo(input){
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (!file.type.startsWith('video/')) { notify('Choose a video file for your Proof Run.', 'info', 'Video needed'); return; }
+  if (file.size > 50 * 1024 * 1024) { notify('Videos can be up to 50 MB. Trim the clip to 10 to 20 seconds and try again.', 'info', 'Video too large'); return; }
+  editing.newVideo = { file, preview: URL.createObjectURL(file) }; editing.removeVideo = false;
+  renderEditProof();
+}
+function clearEditVideo(){ editing.newVideo = null; editing.removeVideo = true; renderEditProof(); }
+
+async function saveListingEdits(event){
+  event.preventDefault();
+  const r = editing.row;
+  const val = (id) => document.getElementById(id).value.trim();
+  const on = (id) => !!document.getElementById(id)?.checked;
+  const name = val('edit-name').replace(/\s+/g, ' ');
+  if (name.length < 2) { notify('Give your listing a title, like "Atomic Redster S9 165cm".', 'info', 'Title needed'); return; }
+  const price = parsePrice(val('edit-price'));
+  if (!(price >= 1 && price <= 20000)) { notify('Enter your asking price in US dollars, for example 480 or 1,200.', 'info', 'Check the price'); return; }
+  const seasons = document.getElementById('edit-seasons');
+  if (seasons.value === '') { notify('Choose how many seasons it has been used.', 'info', 'Seasons used'); return; }
+  if (!editing.photos.length) { notify('Keep at least one photo.', 'info', 'Photo needed'); return; }
+  const notes = val('edit-notes');
+  const contact = [name, notes].map(t => t ? ContactFilter.checkMessage(t) : { ok: true }).find(x => !x.ok);
+  if (contact) { notify(`${contact.message.replace('in messages', 'in listings')} Buyers can message you on LockerRoom.`, 'info', 'Edit your listing text'); return; }
+  const ships_to = [on('edit-ca') && 'CA', on('edit-us') && 'US'].filter(Boolean);
+  const pickup = PICKUP_ON ? on('edit-pickup') : !!r.pickup;
+  if (!ships_to.length && !pickup) { notify('Tick at least one way for buyers to get it.', 'info', 'How will buyers get it?'); return; }
+
+  const btn = document.getElementById('edit-save');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    // A pickup-only listing never gave a postal code; shipping needs one to be priced.
+    if (ships_to.length && !(await Backend.getShipFrom(currentUser.id))) {
+      const zip = String(await askInput('Where does it ship from?', 'Add your postal or ZIP code so buyers get a shipping price. It stays private.', { placeholder: 'M4V 1C4 or 13617', confirmText: 'Continue' }) || '').trim().toUpperCase();
+      const country = /^[A-Z]\d[A-Z][ -]?\d[A-Z]\d$/.test(zip) ? 'CA' : /^\d{5}(-\d{4})?$/.test(zip) ? 'US' : null;
+      const [city, state] = String(r.ship_from_region || '').split(',').map(x => x.trim());
+      if (!country || !city || !state) throw new Error('A valid postal or ZIP code is needed to offer shipping.');
+      await Backend.saveShipFrom(currentUser.id, { city, state: regionCode(state), zip, country });
+    }
+    const blobs = await Backend.preparePhotos(editing.photos.filter(p => p.file).map(p => p.file));
+    const uploaded = await Backend.uploadPhotoFiles(currentUser.id, r.id, blobs);
+    const photos = editing.photos.map(p => p.url || uploaded.shift());
+
+    const condition = val('edit-condition');
+    const seasonsLabel = seasons.options[seasons.selectedIndex].text;
+    const specs = (r.specs || []).filter(s => !['Condition', 'Seasons used', 'Races Used'].includes(s[0])).concat([['Condition', condition], ['Seasons used', seasonsLabel]]);
+    const raw = { ...(r.raw || {}), seasonsUsed: Number(seasons.value) };
+    delete raw.racesUsed;
+    if (notes) raw.notes = notes; else delete raw.notes;
+    const discipline = raw.discipline || String(r.meta || '').split(' · ')[0];
+    const saved = await Backend.updateListing(r.id, { name, price, specs, raw, photos, ships_to, meta: [discipline, condition].filter(Boolean).join(' · '), ...(PICKUP_ON ? { pickup } : {}) });
+    Backend.deleteFiles('listing-photos', (r.photos || []).filter(u => !photos.includes(u)));
+
+    let videoError = null;
+    try {
+      if (editing.newVideo) { const url = await Backend.uploadProofRun(currentUser.id, r.id, editing.newVideo.file); await Backend.removeProofRuns(r.id, url); }
+      else if (editing.removeVideo && editing.clip) await Backend.removeProofRuns(r.id);
+    } catch (e) { console.error(e); videoError = e; }
+
+    await loadListings(); rerenderAll();
+    switchView('listings');
+    if (videoError) notifyError(`Everything else is saved, but the video wasn't: ${videoError.message}`, 'Proof Run not saved');
+    else if (Number(saved.previous_price) > Number(saved.price) && Number(saved.price) < Number(r.price)) notify(`Buyers now see ${fmtMoney(totalWithFee(saved.price))} with the old price crossed out.`, 'success', 'Price drop is live');
+    else notify('Your listing is up to date.', 'success', 'Changes saved');
+  } catch (e) { notifyError(e.message, "Couldn't save your changes"); }
+  finally { btn.disabled = false; btn.textContent = 'Save changes'; }
 }
 
 /* ---------------- Seller fee rate ---------------- */
@@ -1850,6 +2058,7 @@ function switchView(name, opts = {}){
   });
   window.scrollTo({top:0, behavior:'instant'});
   if (name === 'orders') loadOrdersView();
+  if (name === 'listings') loadMyListings();
   if (name === 'messages') loadMessagesView(); else stopThreadPolling();
   if (name === 'sell') updateSellFeeRate();
 }

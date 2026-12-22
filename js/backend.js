@@ -183,7 +183,7 @@ const Backend = (() => {
     return blobs;
   }
 
-  async function uploadListingPhotos(sellerId, listingId, blobs) {
+  async function uploadPhotoFiles(sellerId, listingId, blobs) {
     if (!client) throw new Error('Backend not configured yet.');
     const urls = [];
     for (let i = 0; i < blobs.length; i++) {
@@ -193,9 +193,50 @@ const Backend = (() => {
       if (error) throw error;
       urls.push(client.storage.from('listing-photos').getPublicUrl(path).data.publicUrl);
     }
+    return urls;
+  }
+
+  async function uploadListingPhotos(sellerId, listingId, blobs) {
+    const urls = await uploadPhotoFiles(sellerId, listingId, blobs);
     const { error } = await client.from('listings').update({ photos: urls }).eq('id', listingId);
     if (error) throw error;
     return urls;
+  }
+
+  // Deletes stored files by their public URL. Best effort: a leftover file does no harm.
+  async function deleteFiles(bucket, urls) {
+    const marker = `/object/public/${bucket}/`;
+    const paths = (urls || []).filter(u => u.includes(marker)).map(u => decodeURIComponent(u.split(marker)[1]));
+    if (paths.length) await client.storage.from(bucket).remove(paths).catch(e => console.warn(e));
+  }
+
+  // ---------------- My Listings ----------------
+
+  async function getMyListings(userId) {
+    if (!client) return [];
+    const { data, error } = await client.from('listings').select('*').eq('seller_id', userId).order('created_at', { ascending: false });
+    if (error) throw error;
+    return data;
+  }
+
+  async function updateListing(listingId, patch) {
+    if (!client) throw new Error('Backend not configured yet.');
+    // .select() so an update that matched nothing is an error, not a silent no-op.
+    const { data, error } = await client.from('listings').update(patch).eq('id', listingId).select().maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("That listing can't be edited right now.");
+    return data;
+  }
+
+  async function removeProofRuns(listingId, exceptUrl) {
+    const { data } = await client.from('proof_runs').select('id, video_url').eq('listing_id', listingId);
+    const old = (data || []).filter(r => r.video_url !== exceptUrl);
+    if (old.length) {
+      const { error } = await client.from('proof_runs').delete().in('id', old.map(r => r.id));
+      if (error) throw error;
+      await deleteFiles('proof-runs', old.map(r => r.video_url));
+    }
+    if (!exceptUrl) await updateListing(listingId, { has_proof_run: false });
   }
 
   // Seller takes their own listing down (e.g. sold elsewhere).
@@ -264,6 +305,7 @@ const Backend = (() => {
     signUp, signIn, signOut, getCurrentUser, onAuthChange, getAccessToken,
     getProfile, saveProfile, getMyTeam, getShipFrom, saveShipFrom,
     fetchListings, createListing, preparePhotos, uploadListingPhotos, removeListing, updateListingPrice,
+    getMyListings, updateListing, uploadPhotoFiles, deleteFiles, removeProofRuns,
     uploadProofRun, getProofRunsForListing, getAllProofRuns,
   };
 })();

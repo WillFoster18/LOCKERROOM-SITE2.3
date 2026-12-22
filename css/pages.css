@@ -248,20 +248,20 @@ form.sell-form .legal-check{line-height:1.5;}
 .brand{margin-right:28px; flex-shrink:0;}
 nav.links button{white-space:nowrap;}
 nav.links{flex-wrap:nowrap;}
-@media (max-width:1180px) and (min-width:861px){
+@media (max-width:1400px) and (min-width:861px){
   nav.links{gap:2px;}
   nav.links button{padding:9px 10px; font-size:13.5px;}
 }
 .modal-grid .full{grid-column:1/-1;}
 /* Signed-in nav has 7 links: use the menu button below 1100px so nothing crowds the logo */
-@media (max-width:1100px){
+@media (max-width:1240px){
   .menu-toggle{display:flex;}
   header.site nav.links{display:flex; position:absolute; top:100%; left:0; right:0; flex-direction:column; align-items:stretch; gap:2px; padding:10px 16px 16px; background:var(--navy); border-bottom:1px solid rgba(255,255,255,.08); box-shadow:0 18px 30px rgba(0,0,0,.35); opacity:0; transform:translateY(-8px); pointer-events:none; transition:opacity .18s ease, transform .18s ease;}
   header.site.menu-open nav.links{opacity:1; transform:none; pointer-events:auto;}
   header.site nav.links button{text-align:left; font-size:16px; padding:14px 12px; border-radius:8px;}
   .wrap.nav{position:relative;}
 }
-@media (min-width:1101px){ header.site nav.links{margin:0 auto;} }
+@media (min-width:1241px){ header.site nav.links{margin:0 auto;} }
 
 /* ---- Featured listings ---- */
 .featured-tag{position:absolute; top:10px; right:10px; background:#F5B700; color:#0A0B0D; font-family:var(--mono); font-size:10.5px; font-weight:700; letter-spacing:1px; text-transform:uppercase; padding:4px 9px; border-radius:4px; box-shadow:0 2px 8px rgba(0,0,0,.2);}
@@ -389,3 +389,40 @@ nav.links{flex-wrap:nowrap;}
 .pickup-code-box b{display:block; font-family:var(--mono); font-size:28px; letter-spacing:6px; color:var(--navy); margin:2px 0 6px;}
 .pickup-code-box p{font-size:13px; line-height:1.5; margin:0;}
 .payouts-owed{background:var(--course-yellow); border-radius:10px; padding:12px 14px; margin-bottom:12px; font-size:14px;}
+
+/* ---------------- My Listings, editing, price drops ---------------- */
+.sr-only{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap;}
+.was-price{color:var(--frost-dark); font-weight:500; font-size:.72em; text-decoration-thickness:1.5px; margin-left:4px;}
+.drop-chip{display:inline-block; background:#E6F4EA; color:#14613A; font-size:13px; font-weight:600; border-radius:999px; padding:5px 12px;}
+.featured-tag.drop-tag{background:#14613A; color:#fff;}
+.price-row{flex-wrap:wrap;}
+.listings-head{display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; max-width:none;}
+.my-listing{display:flex; gap:18px; align-items:center; background:var(--white); border:1px solid var(--snow-2); border-radius:14px; padding:16px; margin-bottom:12px;}
+.my-listing.is-off .my-listing-photo, .my-listing.is-off h4{opacity:.55;}
+.my-listing-photo{flex:none; width:104px; height:104px; border-radius:10px; background:var(--snow-2) center/cover no-repeat;}
+.my-listing-info{flex:1; min-width:0;}
+.my-listing-info h4{font-size:16px; color:var(--navy); margin-bottom:4px; overflow-wrap:anywhere;}
+.my-listing-actions{display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:flex-end;}
+.my-listing-actions .btn{padding:9px 14px; font-size:13.5px;}
+.edit-wrap{max-width:860px;}
+.edit-title{font-family:var(--display); text-transform:uppercase; font-size:36px; color:var(--navy); margin:14px 0 20px;}
+.edit-photos{display:flex; gap:12px; flex-wrap:wrap; margin-bottom:12px;}
+.edit-photo{position:relative; width:128px; height:128px;}
+.edit-photo img{width:100%; height:100%; object-fit:cover; border-radius:10px; border:1px solid var(--snow-2);}
+.edit-cover{position:absolute; left:6px; bottom:6px; background:rgba(10,11,13,.82); color:#fff; border:0; border-radius:6px; font:600 11px var(--body); padding:5px 8px;}
+button.edit-cover{cursor:pointer;}
+.edit-remove{position:absolute; top:-8px; right:-8px; width:30px; height:30px; border-radius:50%; border:2px solid #fff; background:#A12020; color:#fff; font-size:17px; line-height:1; cursor:pointer;}
+.sell-form label.edit-file{display:inline-flex; align-items:center; cursor:pointer; color:var(--navy); border-color:var(--frost); font:600 14px var(--body); letter-spacing:0; text-transform:none; margin:0;}
+.sell-form label.edit-file:focus-within{outline:2px solid var(--gate-red); outline-offset:2px;}
+.sell-form .edit-file input{position:absolute; width:1px; height:1px; opacity:0; padding:0;}
+.edit-video{width:100%; max-width:420px; max-height:280px; border-radius:10px; background:#000; display:block; margin-bottom:12px;}
+.edit-actions{display:flex; gap:12px; align-items:center; flex-wrap:wrap;}
+@media (max-width:760px){
+  .my-listing{flex-wrap:wrap; align-items:flex-start;}
+  .my-listing-photo{width:76px; height:76px;}
+  .my-listing-info{flex-basis:calc(100% - 100px);}
+  .my-listing-actions{width:100%; justify-content:flex-start;}
+}
+.ship-to-checks{flex-wrap:wrap; row-gap:10px;}
+.ship-to-checks label{white-space:nowrap;}
+button.share-link{display:inline-flex; align-items:center; gap:7px; background:none; border:0; padding:6px 0; color:var(--gate-red); font:600 14px var(--body); cursor:pointer;}
