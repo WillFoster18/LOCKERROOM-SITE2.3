@@ -103,7 +103,7 @@ window.addEventListener('popstate', () => {
   else switchView(document.getElementById('view-detail').classList.contains('active') ? 'browse' : 'home', { fromUrl: true });
 });
 function setListingMeta(l){
-  if (!l) { document.title = 'LockerRoom — Race Gear, Verified by Racers'; return; }
+  if (!l) { document.title = 'LockerRoom — Race Gear, Built for Racers'; return; }
   document.title = `${l.name} — ${fmtMoney(totalWithFee(l.price))} | LockerRoom`;
 }
 
