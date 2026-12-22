@@ -944,14 +944,6 @@ async function handleListingSubmit(event){
     return;
   }
 
-  const payoutStatus = await getPayoutStatus();
-  if (!payoutStatus || !payoutStatus.ready) {
-    if (await askConfirm('Set up payouts first', 'So you can get paid when it sells, connect your bank through Stripe. It takes about 5 minutes.', { confirmText: 'Set up payouts', cancelText: 'Not now' })) {
-      switchView('orders');
-    }
-    return;
-  }
-
   const f = event.target;
   if (!document.getElementById('sell-agree').checked) { notify('Tick the agreement box just above the Submit button.', 'info', 'One more step'); return; }
   const photoFiles = Array.from(document.getElementById('sell-photos-input').files || []).slice(0, 6);
@@ -1058,6 +1050,7 @@ async function handleListingSubmit(event){
     document.getElementById('sell-proof-preview').innerHTML = '';
     document.getElementById('sell-photos-preview').innerHTML = '';
     switchView('browse');
+    offerPayoutSetup();
   } catch (err) {
     notifyError(err.message, "Couldn't publish your listing");
   } finally {
@@ -1241,6 +1234,13 @@ async function getPayoutStatus(){
   catch (e) { console.error(e); return null; }
 }
 
+// After listing: payouts can wait, but it's worth offering while they're here.
+async function offerPayoutSetup(){
+  const status = await getPayoutStatus();
+  if (!status || status.ready) return;
+  if (await askConfirm('Want to set up payouts now?', "You'll need a bank account connected through Stripe to get paid. It takes about 5 minutes, and you can do it now or after your gear sells.", { confirmText: 'Set up now', cancelText: 'Later' })) switchView('orders');
+}
+
 async function startPayoutOnboarding(){
   const countryEl = document.getElementById('payout-country');
   const country = countryEl ? countryEl.value : undefined;
@@ -1291,20 +1291,24 @@ function statusChip(status){
   return `<span class="order-status ${cls}">${esc(label)}</span>`;
 }
 
-function renderPayoutsPanel(status){
+function renderPayoutsPanel(status, sales = []){
   const el = document.getElementById('payouts-panel');
   if (!status) { el.innerHTML = `<p class="muted">Couldn't load payout status. Try again in a moment.</p>`; return; }
   if (status.ready) {
     el.innerHTML = `<p><b>Payouts are set up.</b> When your gear sells and the buyer confirms delivery, the money goes to your bank through Stripe.</p>
       <div class="payouts-row"><button class="btn btn-dark" onclick="openPayoutDashboard()">View payouts on Stripe</button></div>`;
-  } else if (status.connected) {
+    return;
+  }
+  const owed = sales.filter(o => ['paid', 'shipped'].includes(o.status)).length;
+  const owedHtml = owed ? `<p class="payouts-owed"><b>You have ${owed === 1 ? 'a sale' : `${owed} sales`} waiting on this.</b> We're holding your money and can't send it until your bank is connected.</p>` : '';
+  if (status.connected) {
     const other = status.country === 'CA' ? 'US' : 'CA';
-    el.innerHTML = `<p><b>Payout setup isn't finished.</b> Stripe still needs a few details before you can get paid.</p>
+    el.innerHTML = `${owedHtml}<p><b>Payout setup isn't finished.</b> Stripe still needs a few details before you can get paid.</p>
       <div class="payouts-row"><button class="btn btn-primary" onclick="startPayoutOnboarding()">Finish payout setup</button></div>
       <p class="muted" style="margin-top:10px; font-size:13px;">Bank country: ${status.country === 'CA' ? 'Canada' : 'United States'}. Wrong country?
         <a href="#" onclick="event.preventDefault(); restartPayoutCountry('${other}')">Start over with ${other === 'CA' ? 'Canada' : 'the United States'}</a></p>`;
   } else {
-    el.innerHTML = `<p>To sell on LockerRoom, connect a bank account through Stripe. LockerRoom keeps a 9% fee (5% for verified teams) and you get the rest.</p>
+    el.innerHTML = `${owedHtml}<p>To get paid, connect a bank account through Stripe. You can list gear first and do this any time before your payout is due. LockerRoom keeps a 9% fee (5% for verified teams) and you get the rest.</p>
       <div class="payouts-row">
         <label for="payout-country" style="margin:0;">Your bank is in</label>
         <select id="payout-country"><option value="">Choose…</option><option value="CA">Canada</option><option value="US">United States</option></select>
@@ -1436,7 +1440,7 @@ async function loadOrdersView(){
     api('/api/orders').catch(e => { console.error(e); return null; }),
   ]);
   if (!currentUser || currentUser.id !== requestedFor) return; // user switched mid-load
-  renderPayoutsPanel(status);
+  renderPayoutsPanel(status, orders ? orders.sales : []);
   const pEl = document.getElementById('purchases-list');
   const sEl = document.getElementById('sales-list');
   if (!orders) { pEl.innerHTML = sEl.innerHTML = `<p class="muted">Couldn't load orders. Try again in a moment.</p>`; return; }

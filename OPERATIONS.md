@@ -86,3 +86,9 @@ On since 2026-12-22. The switch is `PICKUP_ENABLED` in **both** `js/config.js` a
 - 8 wrong codes locks it. To unlock after checking with both people: `update orders set pickup_attempts = 0 where id = '<order id>';`
 - Reminders go to both at 7 days; you're emailed at 14 days if it still hasn't been collected.
 - Buyer says they never gave the code: `update orders set status = 'problem' where id = '<order id>';` stops the payout.
+
+## Sellers who haven't set up payouts
+Sellers can list and sell before connecting a bank. The buyer's money stays held. When a payout comes due and the seller
+has no working Stripe account, nothing is sent; they get an email that day and again at 3, 7, 14 and 30 days, and you're
+emailed at 14 and 30. The daily job pays them within a day of finishing setup. If someone never does, contact them before
+refunding the buyer: the buyer has the gear by then.

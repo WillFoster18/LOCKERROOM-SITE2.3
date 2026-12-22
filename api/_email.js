@@ -63,6 +63,26 @@ function boxText(order) {
   return p ? `${p.length} × ${p.width} × ${p.height} cm, ${p.weight} kg` : 'the size you listed';
 }
 
+// ---- Sellers who haven't connected a bank yet ----
+async function payoutNote(sellerId) {
+  const { data } = await supabaseAdmin.from('seller_accounts').select('payouts_ready').eq('user_id', sellerId).maybeSingle();
+  if (data?.payouts_ready) return '';
+  return `<p style="background:#E4ECFC;padding:12px 14px;border-radius:8px;"><b>Set up payouts so we can pay you.</b> Connect your bank through Stripe in My Orders. It takes about 5 minutes, and you can do it any time before the payout is due.</p>`;
+}
+
+async function payoutSetupNeeded(order, daysWaiting) {
+  const sellerEmail = await emailFor(order.seller_id);
+  await send(sellerEmail, `Your money for ${order.listing_name} is waiting`,
+    `<p><b>Your sale of ${esc(order.listing_name)} is complete, and your payout is ready to send.</b> We just need to know where.</p>
+     <p>Connect your bank through Stripe in My Orders. It takes about 5 minutes. We'll send the money within a day of you finishing.</p>
+     ${button('Set up payouts')}`);
+  if (daysWaiting >= 14) {
+    await send(ADMIN, `Seller hasn't set up payouts: ${order.listing_name} (order ${order.id})`,
+      `<p>This payout has been waiting ${esc(daysWaiting)} days because the seller hasn't connected a bank. The money is still held.</p>
+       <p>Seller: ${esc(sellerEmail)}<br>Order: ${esc(order.id)}</p>`);
+  }
+}
+
 // ---- Local pickup ----
 const PICKUP_SAFETY = 'Meet somewhere public, like a ski lodge or a race venue. If a junior racer is involved, a parent should be there.';
 const messagesButton = (label) => `<p style="margin-top:20px;"><a href="${SITE}/?view=orders" style="background:#1E4FD6;color:#fff;padding:11px 18px;border-radius:8px;text-decoration:none;font-weight:600;">${label}</a></p>`;
@@ -70,6 +90,7 @@ const messagesButton = (label) => `<p style="margin-top:20px;"><a href="${SITE}/
 async function pickupPaid(order) {
   const sellerEmail = await emailFor(order.seller_id);
   const buyerName = order.shipping?.name || 'The buyer';
+  const setup = await payoutNote(order.seller_id);
   await Promise.all([
     send(sellerEmail, `You sold ${order.listing_name}: arrange pickup`,
       `<p><b>Your ${esc(order.listing_name)} sold for ${usd(order.amount)}, for local pickup.</b> ${esc(buyerName)} has already paid.</p>
@@ -77,6 +98,7 @@ async function pickupPaid(order) {
           <b>2.</b> Let them check the gear when you meet.<br>
           <b>3.</b> They give you a 6-digit code. Enter it in My Orders <b>before you hand over the gear</b>. That's what gets you paid.</p>
        <p>No code means no payout, so don't leave the gear without it. Never accept cash or an e-transfer instead.</p>
+       ${setup}
        <p>${PICKUP_SAFETY}</p>${messagesButton('Arrange pickup')}`),
     send(order.buyer_email, `Order confirmed: ${order.listing_name} (local pickup)`,
       `<p><b>Thanks for your order.</b> You paid ${usd(Number(order.amount) + Number(order.buyer_fee || 0))} for ${esc(order.listing_name)} (${usd(order.amount)} + ${usd(order.buyer_fee || 0)} Buyer Protection).</p>
@@ -122,6 +144,7 @@ async function orderPaid(order) {
   if (order.fulfillment === 'pickup') return pickupPaid(order);
   const sellerEmail = await emailFor(order.seller_id);
   const feePct = Math.round(Number(order.fee_rate) * 100);
+  const setup = await payoutNote(order.seller_id);
   const sellerBody = order.label_url
     ? `<p><b>Your ${esc(order.listing_name)} sold for ${usd(order.amount)}.</b> Shipping is already paid for.</p>
        <p><b>1.</b> Print your prepaid ${esc(order.tracking_carrier || '')} label: <a href="${esc(order.label_url)}">Download shipping label (PDF)</a><br>
@@ -134,7 +157,7 @@ async function orderPaid(order) {
        ${shippingBlock(order.shipping)}
        <p>When you mark it shipped, choose the carrier and enter the tracking number. You're paid when the buyer confirms it arrived, or automatically a few days after the carrier shows it delivered. You'll receive the sale price minus LockerRoom's ${feePct}% fee${Number(order.shipping_amount) > 0 ? ', plus the full shipping amount' : ''}.</p>`;
   await Promise.all([
-    send(sellerEmail, `You sold ${order.listing_name} — time to ship`, sellerBody + button('Mark it shipped')),
+    send(sellerEmail, `You sold ${order.listing_name} — time to ship`, sellerBody + setup + button('Mark it shipped')),
     send(order.buyer_email, `Order confirmed: ${order.listing_name}`,
       `<p><b>Thanks for your order.</b> You paid ${usd(Number(order.amount) + Number(order.shipping_amount || 0) + Number(order.buyer_fee || 0))} for ${esc(order.listing_name)} (${usd(order.amount)}${Number(order.shipping_amount) > 0 ? ` + ${usd(order.shipping_amount)} shipping` : ''}${Number(order.buyer_fee) > 0 ? ` + ${usd(order.buyer_fee)} Buyer Protection` : ''}).</p>
        <p>The seller has been asked to ship within 3 days. We'll email you the tracking number as soon as it ships.</p>
@@ -281,4 +304,4 @@ async function notShippedAlert(order) {
      <p>Contact the seller. If they can't ship, refund the buyer in Stripe (payment ${esc(order.stripe_payment_intent_id)}).</p>`);
 }
 
-module.exports = { orderPickedUp, pickupReminder, notPickedUpAlert, payoutFailed, lossAlert, orderRefunded, shipReminder, notShippedAlert, newMessage, messageReported, filterAbuse, orderPaid, orderShipped, orderDelivered, shipmentAlert, orderReleased, orderProblem, labelFailed };
+module.exports = { payoutSetupNeeded, orderPickedUp, pickupReminder, notPickedUpAlert, payoutFailed, lossAlert, orderRefunded, shipReminder, notShippedAlert, newMessage, messageReported, filterAbuse, orderPaid, orderShipped, orderDelivered, shipmentAlert, orderReleased, orderProblem, labelFailed };

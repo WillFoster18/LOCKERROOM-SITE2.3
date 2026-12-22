@@ -388,3 +388,4 @@ nav.links{flex-wrap:nowrap;}
 .pickup-code-box span{display:block; font-family:var(--mono); font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--frost-dark);}
 .pickup-code-box b{display:block; font-family:var(--mono); font-size:28px; letter-spacing:6px; color:var(--navy); margin:2px 0 6px;}
 .pickup-code-box p{font-size:13px; line-height:1.5; margin:0;}
+.payouts-owed{background:var(--course-yellow); border-radius:10px; padding:12px 14px; margin-bottom:12px; font-size:14px;}

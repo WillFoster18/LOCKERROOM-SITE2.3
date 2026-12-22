@@ -6,8 +6,7 @@
 
   1. Verifies the buyer from their Supabase session (never trusts IDs from the browser).
   2. Looks up the real price server-side (never trusts a price from the browser).
-  3. Checks the seller can be paid, then reserves the listing so two people
-     can't buy it at once. The reservation lapses when the Checkout session expires.
+  3. Reserves the listing so two people can't buy it at once. The reservation lapses when the Checkout session expires.
   4. Creates the order and a Stripe Checkout session that collects a shipping address.
 
   The money is charged to LockerRoom's Stripe account. The seller is paid later
@@ -83,11 +82,11 @@ module.exports = async (req, res) => {
     }
     if (!(shipping >= 0)) return res.status(400).json({ error: 'This listing has an invalid shipping price.' });
 
+    // Sellers can list and sell before connecting a bank: LockerRoom holds the
+    // money until delivery anyway, and releaseOrder waits for their setup.
+    // This only refreshes the saved status, so the sale email can remind them.
     const sellerAccount = await getSellerAccount(listing.seller_id);
-    const sellerReady = sellerAccount && (await refreshSellerReadiness(sellerAccount)).ready;
-    if (!sellerReady) {
-      return res.status(400).json({ error: "This seller hasn't finished setting up payouts yet, so the item can't be bought right now." });
-    }
+    if (sellerAccount) await refreshSellerReadiness(sellerAccount).catch(e => console.warn('Seller status check failed', e.message));
 
     const feeRate = (await isVerifiedTeamSeller(listing.seller_id)) ? FEE_RATE_TEAM : FEE_RATE_INDIVIDUAL;
 

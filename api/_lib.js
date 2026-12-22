@@ -108,11 +108,29 @@ async function isVerifiedTeamSeller(userId) {
 */
 async function releaseOrder(orderId, fromStatuses = ['shipped']) {
   const { data: current } = await supabaseAdmin
-    .from('orders').select('status').eq('id', orderId).maybeSingle();
+    .from('orders').select('*').eq('id', orderId).maybeSingle();
   if (!current || !fromStatuses.includes(current.status)) {
     return { ok: false, reason: 'Order is not in a releasable state.' };
   }
   const originalStatus = current.status;
+
+  // The seller may not have connected a bank yet. Keep the money held, leave the
+  // payout due so the daily job pays them once they have, and remind them.
+  const payee = await getSellerAccount(current.seller_id);
+  let payeeReady = false;
+  try { payeeReady = !!payee && (await refreshSellerReadiness(payee)).ready; }
+  catch (e) { console.error('Seller status check failed', e.message); payeeReady = !!payee?.payouts_ready; }
+  if (!payeeReady) {
+    const dueSince = current.release_at || new Date().toISOString();
+    if (!current.release_at) {
+      await supabaseAdmin.from('orders').update({ release_at: dueSince, updated_at: new Date().toISOString() }).eq('id', orderId).eq('status', originalStatus);
+    }
+    const daysWaiting = Math.floor((Date.now() - Date.parse(dueSince)) / 86400000);
+    if ([0, 3, 7, 14, 30].includes(daysWaiting)) {
+      try { await require('./_email').payoutSetupNeeded(current, daysWaiting); } catch (e) { console.error('Payout setup email failed', e); }
+    }
+    return { ok: false, retrying: true, reason: "Waiting for the seller to set up payouts." };
+  }
 
   const { data: claimed } = await supabaseAdmin
     .from('orders')
