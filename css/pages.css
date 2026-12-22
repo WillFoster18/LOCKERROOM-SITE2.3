@@ -361,3 +361,15 @@ nav.links{flex-wrap:nowrap;}
   .msg-thread-actions{gap:10px;}
   .msg-bubble{max-width:85%;}
 }
+
+/* ---------------- Username & club ---------------- */
+.selling-as{display:flex; align-items:center; justify-content:space-between; gap:12px;}
+.profile-identity{display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--snow); border:1px solid var(--snow-2); border-radius:10px; padding:10px 14px; font-size:14px; color:var(--navy); margin:4px 0 14px;}
+.profile-identity[hidden]{display:none;}
+.ui-label{display:block; font-family:var(--mono); font-size:11.5px; letter-spacing:1px; text-transform:uppercase; color:var(--frost-dark); margin:0 0 6px;}
+.ui-label .muted{font-family:var(--body); text-transform:none; letter-spacing:0; font-size:12px;}
+.ui-help{font-size:12.5px; color:var(--frost-dark); margin:-10px 0 16px;}
+.username-input{display:flex; align-items:center; gap:0; position:relative;}
+.username-input span{position:absolute; left:14px; top:12px; color:var(--frost-dark); font-size:15px; pointer-events:none;}
+.username-input .ui-dialog-input{padding-left:30px;}
+.username-input .ui-dialog-input:disabled{background:var(--snow); color:var(--frost-dark);}

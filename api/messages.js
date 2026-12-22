@@ -43,9 +43,10 @@ async function getConversation(id, userId) {
 async function displayNames(ids) {
   const unique = [...new Set(ids.filter(Boolean))];
   if (!unique.length) return {};
-  const { data } = await supabaseAdmin.from('profiles').select('id, display_name').in('id', unique);
+  const { data } = await supabaseAdmin.from('profiles').select('id, username, club').in('id', unique);
   const out = {};
-  (data || []).forEach(p => { if (p.display_name) out[p.id] = p.display_name; });
+  // Usernames only: real names are never shown to other users.
+  (data || []).forEach(p => { if (p.username) out[p.id] = '@' + p.username + (p.club ? ` · ${p.club}` : ''); });
   return out;
 }
 
@@ -60,6 +61,11 @@ async function requireAdult(user) {
   const { data } = await supabaseAdmin.from('profiles').select('age_confirmed_at').eq('id', user.id).maybeSingle();
   if (data && data.age_confirmed_at) return;
   throw new HttpError(403, 'Please confirm you are 18 or older to use messages.', 'age');
+}
+
+async function requireUsername(userId) {
+  const { data } = await supabaseAdmin.from('profiles').select('username').eq('id', userId).maybeSingle();
+  if (!data || !data.username) throw new HttpError(403, 'Choose a username before sending messages.', 'username');
 }
 
 async function rateLimit(userId) {
@@ -193,6 +199,7 @@ module.exports = async (req, res) => {
 
     if (action === 'start') {
       await requireAdult(user);
+      await requireUsername(user.id);
       const { data: listing } = await supabaseAdmin.from('listings').select('id, name, seller_id, status').eq('id', body.listingId).maybeSingle();
       if (!listing || listing.status !== 'active') throw new HttpError(404, 'This listing is no longer available.');
       if (listing.seller_id === user.id) throw new HttpError(400, "That's your own listing.");
@@ -219,6 +226,7 @@ module.exports = async (req, res) => {
 
     if (action === 'send') {
       await requireAdult(user);
+      await requireUsername(user.id);
       const conv = await getConversation(body.conversationId, user.id);
       if (await isBlocked(conv.buyer_id, conv.seller_id)) throw new HttpError(403, "Messages in this conversation are turned off.");
       await rateLimit(user.id);

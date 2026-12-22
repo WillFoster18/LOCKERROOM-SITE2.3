@@ -109,6 +109,7 @@ async function loadListings(){
         shipFrom: row.ship_from_region || '',
         seller: row.seller_name || 'LockerRoom Seller',
         team: row.seller_team_name || null,
+        club: row.seller_club || null,
         sellerId: row.seller_id,
         photos: Array.isArray(row.photos) ? row.photos : [],
         location: row.location || '',
@@ -166,6 +167,18 @@ function openProfileModal(){
   document.getElementById('profile-flex').value = existing.desired_flex ?? existing.desiredFlex ?? '';
   document.getElementById('profile-height').value = existing.height_cm ?? existing.heightCm ?? '';
   document.getElementById('profile-modal').classList.add('open');
+  renderProfileIdentity();
+}
+
+async function renderProfileIdentity(){
+  const el = document.getElementById('profile-identity');
+  if (!el) return;
+  if (!currentUser) { el.hidden = true; return; }
+  const id = await loadIdentity();
+  el.hidden = false;
+  el.innerHTML = id && id.username
+    ? `<span>Shown to others as <b>@${esc(id.username)}</b>${id.club ? ` · ${esc(id.club)}` : ''}</span><button type="button" class="link-btn" onclick="usernameDialog().then(renderProfileIdentity)">Change</button>`
+    : `<span>You haven't chosen a username yet.</span><button type="button" class="link-btn" onclick="usernameDialog({ first: true }).then(renderProfileIdentity)">Choose one</button>`;
 }
 
 function closeProfileModal(){
@@ -335,6 +348,8 @@ function clearOrdersView(){
   });
 }
 function onSignedInUserChanged(){
+  currentIdentity = null;
+  renderSellIdentity();
   clearOrdersView();
   clearMessagesView();
   if (document.getElementById('view-messages')?.classList.contains('active')) { if (currentUser) loadMessagesView(); else switchView('home'); }
@@ -582,7 +597,7 @@ function renderFeedSlide(entry, i){
     ${entry.videoUrl ? `<button class="feed-mute-btn" onclick="toggleFeedMute(this)">🔇</button>` : ''}
     <div class="feed-content">
       <div class="feed-seller">
-        <div class="seller-avatar" style="width:30px;height:30px;font-size:12px;">${esc(l.seller.split(' ').map(w=>w[0]).join(''))}</div>
+        <div class="seller-avatar" style="width:30px;height:30px;font-size:12px;">${esc(initialsFor(l.seller))}</div>
         ${esc(l.seller)}
       </div>
       <div class="feed-listing-name">${esc(l.name)}${isSample(l) ? ' <span class="sample-tag" style="position:static; vertical-align:middle;">Sample</span>' : ''}</div>
@@ -677,8 +692,8 @@ async function showDetail(id, opts = {}){
       <div class="price-row"><span class="price">${fmtMoney(totalWithFee(l.price))}</span>${fit.score != null ? `<span class="fit-chip">${fit.score.toFixed(0)} Fit Confidence</span>` : ''}</div>
       <div class="price-breakdown">${fmtMoney(l.price)} item + ${fmtMoney(buyerFeeFor(l.price))} Buyer Protection · shipping calculated at checkout</div>
       <div class="seller-row">
-        <div class="seller-avatar">${esc(l.seller.split(' ').map(w=>w[0]).join(''))}</div>
-        <div>Sold by <b>${esc(l.seller)}</b>${l.team ? `<span class="team-badge">Verified Team · ${esc(l.team)}</span>` : ''}${l.location ? ' · ' + esc(l.location) : ''}</div>
+        <div class="seller-avatar">${esc(initialsFor(l.seller))}</div>
+        <div>Sold by <b>${esc(l.seller)}</b>${l.club ? ` · ${esc(l.club)}` : ''}${l.team ? `<span class="team-badge">Verified Team · ${esc(l.team)}</span>` : ''}${l.location ? ' · ' + esc(l.location) : ''}</div>
       </div>
       ${currentUser && l.sellerId === currentUser.id ? `<div class="owner-actions">
         ${l.featured
@@ -836,8 +851,7 @@ async function handleListingSubmit(event){
   if (!document.getElementById('sell-agree').checked) { notify('Tick the agreement box just above the Submit button.', 'info', 'One more step'); return; }
   const photoFiles = Array.from(document.getElementById('sell-photos-input').files || []).slice(0, 6);
   if (!photoFiles.length) { notify('Add at least one photo. Listings with clear photos sell much faster.', 'info', 'Photos needed'); return; }
-  const displayName = f.querySelector('#sell-display-name').value.trim();
-  if (displayName.length < 2) { notify('Add the seller name buyers will see (at least 2 characters).', 'info', 'Seller name needed'); return; }
+  if (!(await ensureUsername())) return;
   const category = f.querySelector('#sell-category').value;
   const discipline = f.querySelector('#sell-discipline').value;
   const brand = f.querySelector('#sell-brand').value;
@@ -915,7 +929,6 @@ async function handleListingSubmit(event){
   const submitBtn = document.getElementById('sell-submit');
   if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Publishing…'; }
   try {
-    await Backend.saveProfile(currentUser.id, { display_name: displayName });
     await Backend.saveShipFrom(currentUser.id, shipFrom);
     const created = await Backend.createListing(currentUser.id, listing);
     await Backend.uploadListingPhotos(currentUser.id, created.id, photoFiles);
@@ -1075,11 +1088,7 @@ async function updateSellFeeRate(){
   prefillShipFrom();
   const box = document.getElementById('sell-fee-rate');
   if (!box) return;
-  const nameInput = document.getElementById('sell-display-name');
-  if (nameInput && !nameInput.value && currentUser) {
-    const prof = await Backend.getProfile(currentUser.id);
-    if (prof && prof.display_name) nameInput.value = prof.display_name;
-  }
+  renderSellIdentity();
   const team = currentUser ? await Backend.getMyTeam() : null;
   if (team) {
     box.className = 'fee-rate-box team';
@@ -1293,6 +1302,94 @@ function markShipped(orderId){
   orderAction(orderId, 'ship', { carrier, trackingNumber });
 }
 
+/* ---------------- Username & club (public identity) ---------------- */
+let currentIdentity = null; // { username, club, canChangeUsernameAt } for the signed-in user
+
+function initialsFor(name){
+  const n = String(name || '').replace(/^@/, '').trim();
+  if (!n) return 'LR';
+  const words = n.split(/[\s_]+/).filter(Boolean);
+  return (words.length > 1 ? words[0][0] + words[1][0] : n.slice(0, 2)).toUpperCase();
+}
+
+async function loadIdentity(force){
+  if (!currentUser || !Backend.isConfigured) { currentIdentity = null; return null; }
+  if (currentIdentity && !force && currentIdentity.userId === currentUser.id) return currentIdentity;
+  try { currentIdentity = { ...(await api('/api/account')), userId: currentUser.id }; }
+  catch (e) { console.error(e); currentIdentity = null; }
+  return currentIdentity;
+}
+
+// Makes sure the signed-in user has a username; asks for one if not. Resolves true/false.
+async function ensureUsername(opts = {}){
+  if (!currentUser) { openAuthModal(); return false; }
+  const id = await loadIdentity(opts.force);
+  if (id && id.username) return true;
+  const saved = await usernameDialog({ first: true });
+  return !!(saved && saved.username);
+}
+
+async function renderSellIdentity(){
+  const box = document.getElementById('sell-identity');
+  if (!box) return;
+  if (!currentUser) { box.innerHTML = '<span class="muted">Sign in to choose your username</span>'; return; }
+  const id = await loadIdentity();
+  box.innerHTML = id && id.username
+    ? `<span><b>@${esc(id.username)}</b>${id.club ? ` · ${esc(id.club)}` : ''}</span><button type="button" class="link-btn" onclick="usernameDialog()">Change</button>`
+    : `<span class="muted">No username yet</span><button type="button" class="link-btn" onclick="usernameDialog({ first: true })">Choose a username</button>`;
+}
+
+function usernameDialog(opts = {}){
+  const id = currentIdentity || {};
+  const locked = !!(id.username && id.canChangeUsernameAt);
+  return new Promise(resolve => {
+    const wrap = document.createElement('div');
+    wrap.className = 'ui-dialog-backdrop';
+    wrap.innerHTML = `<div class="ui-dialog" role="dialog" aria-modal="true">
+      <h3>${opts.first ? 'Choose a username' : 'Username & club'}</h3>
+      <p>${opts.first ? 'This is the name buyers and sellers see. ' : ''}Don't use your real name: your full name stays private.</p>
+      <label class="ui-label">Username</label>
+      <div class="username-input"><span>@</span><input class="ui-dialog-input" id="un-name" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. gsracer22" value="${esc(id.username || '')}" ${locked ? 'disabled' : ''}></div>
+      <div class="ui-help">${locked ? `You can change your username again on ${fmtDate(id.canChangeUsernameAt)}.` : '3–20 letters, numbers or underscores. You can change it once every 30 days.'}</div>
+      <label class="ui-label">Club or team <span class="muted">(optional)</span></label>
+      <input class="ui-dialog-input" id="un-club" maxlength="40" placeholder="e.g. Ottawa Ski Club" value="${esc(id.club || '')}">
+      <div class="msg-hint" id="un-error" hidden></div>
+      <div class="ui-dialog-actions">
+        <button class="btn btn-ghost ui-cancel" type="button">Cancel</button>
+        <button class="btn btn-primary ui-ok" type="button">Save</button>
+      </div>
+    </div>`;
+    document.body.appendChild(wrap);
+    const nameEl = wrap.querySelector('#un-name');
+    const clubEl = wrap.querySelector('#un-club');
+    const errEl = wrap.querySelector('#un-error');
+    const okBtn = wrap.querySelector('.ui-ok');
+    const showErr = (m) => { errEl.textContent = m; errEl.hidden = !m; };
+    nameEl.addEventListener('input', () => { nameEl.value = nameEl.value.replace(/[^A-Za-z0-9_]/g, ''); showErr(''); });
+    const done = (v) => { wrap.remove(); resolve(v); };
+    okBtn.onclick = async () => {
+      const username = nameEl.value.trim();
+      if (!locked && !/^[A-Za-z0-9_]{3,20}$/.test(username)) { showErr('Usernames are 3 to 20 letters, numbers or underscores.'); return; }
+      okBtn.disabled = true; okBtn.textContent = 'Saving…';
+      try {
+        const saved = await api('/api/account', { method: 'POST', body: JSON.stringify({ username: locked ? id.username : username, club: clubEl.value.trim() }) });
+        currentIdentity = null;
+        await loadIdentity(true);
+        renderSellIdentity();
+        await loadListings(); rerenderAll();
+        done(saved);
+        notify(`You're @${saved.username} on LockerRoom.`, 'success', 'Saved');
+      } catch (e) {
+        showErr(e.message);
+        okBtn.disabled = false; okBtn.textContent = 'Save';
+      }
+    };
+    wrap.querySelector('.ui-cancel').onclick = () => done(null);
+    wrap.addEventListener('click', e => { if (e.target === wrap) done(null); });
+    setTimeout(() => (locked ? clubEl : nameEl).focus(), 30);
+  });
+}
+
 /* ---------------- Messages ---------------- */
 let activeConversationId = null;
 let threadPollTimer = null;
@@ -1311,6 +1408,10 @@ async function sendWithAgeCheck(payload){
   try {
     return await msgApi('/api/messages', { method: 'POST', body: JSON.stringify(payload) });
   } catch (e) {
+    if (e.code === 'username') {
+      if (!(await ensureUsername({ force: true }))) throw new Error('Choose a username to send messages.');
+      return await msgApi('/api/messages', { method: 'POST', body: JSON.stringify(payload) });
+    }
     if (e.code !== 'age') throw e;
     const ok = await askConfirm('Are you 18 or older?', "LockerRoom accounts are for adults. Junior racers can buy and sell through a parent's account.", { confirmText: "Yes, I'm 18+" });
     if (!ok) throw new Error('Messages are only available to account holders who are 18 or older.');

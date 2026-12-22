@@ -63,6 +63,7 @@
       <h3>Your Racer Profile</h3>
       <button class="modal-close" onclick="closeProfileModal()" aria-label="Close">&times;</button>
     </div>
+    <div class="profile-identity" id="profile-identity" hidden></div>
     <p class="modal-sub">This feeds the Fit Confidence engine — the more you fill in, the more listings it can score for you. Saved to your account when you're signed in, or on this device if you're not.</p>
     <form onsubmit="submitProfile(event)">
       <div class="modal-grid">
@@ -606,8 +607,8 @@
           <div id="sell-fee-rate" class="fee-rate-box">9% on each sale · Verified teams pay 5%</div>
         </div>
         <div>
-          <label>Seller name shown to buyers</label>
-          <input type="text" id="sell-display-name" maxlength="40" placeholder="e.g. Alex R. or Whistler Mountain Ski Club">
+          <label>Selling as</label>
+          <div class="fee-rate-box selling-as" id="sell-identity"><span class="muted">Sign in to choose your username</span></div>
         </div>
         <div>
           <label>Category</label>
