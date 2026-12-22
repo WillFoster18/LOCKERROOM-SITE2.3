@@ -56,7 +56,11 @@ module.exports = async (req, res) => {
     if (listing.status !== 'active') return res.status(400).json({ error: 'This listing is no longer available.' });
     if (listing.seller_id === buyer.id) return res.status(400).json({ error: "You can't buy your own listing." });
 
-    const price = Number(listing.price);
+    // A price this buyer agreed with the seller, if it's still valid and still a saving.
+    const { data: deals } = await supabaseAdmin.from('offers').select('id, amount')
+      .eq('listing_id', listing.id).eq('buyer_id', buyer.id).eq('status', 'accepted').gt('expires_at', new Date().toISOString()).limit(1);
+    const deal = (deals || []).find(d => Number(d.amount) < Number(listing.price)) || null;
+    const price = deal ? Number(deal.amount) : Number(listing.price);
     if (!(price >= 1)) return res.status(400).json({ error: 'This listing has an invalid price.' });
 
     // Shipping is paid by the buyer: a live carrier rate (Shippo) for listings
@@ -67,7 +71,7 @@ module.exports = async (req, res) => {
       shipping = 0;
     } else if (listing.parcel) {
       try {
-        shipQuote = await shippingLib.quoteForListing(listing, country, postal);
+        shipQuote = await shippingLib.quoteForListing({ ...listing, price }, country, postal);
       } catch (err) {
         if (err.userFacing) return res.status(400).json({ error: err.message });
         throw err;
@@ -107,6 +111,7 @@ module.exports = async (req, res) => {
         seller_id: listing.seller_id,
         buyer_email: buyer.email,
         amount: price,
+        offer_id: deal ? deal.id : null,
         shipping_amount: shipping,
         buyer_protection: protectedOrder,
         buyer_fee: protectedOrder ? buyerFeeFor(price) : 0,

@@ -92,3 +92,15 @@ Sellers can list and sell before connecting a bank. The buyer's money stays held
 has no working Stripe account, nothing is sent; they get an email that day and again at 3, 7, 14 and 30 days, and you're
 emailed at 14 and 30. The daily job pays them within a day of finishing setup. If someone never does, contact them before
 refunding the buyer: the buyer has the gear by then.
+
+## Editing listings and price drops
+Sellers edit their own listings in **My Listings**: price, details, photos, Proof Run video, or take it down.
+When the price goes down, the listing shows the old price crossed out and a "Price drop" tag. The database works
+out the old price itself, so a seller can't fake one. Raising the price clears it.
+
+## Offers
+Buyers can offer 50% to 99% of the asking price from the listing page. The seller can accept, counter or decline in Messages.
+- 48 hours to answer, then 48 hours to buy once accepted. Up to 6 offers and counters per conversation.
+- An accepted offer does not reserve the item. Anyone can still buy it at full price until someone pays.
+- Only that buyer gets the agreed price, and checkout looks it up on the server. Fees are worked out on the agreed price.
+- Look up offers: `select * from offers where listing_id = '...' order by created_at;` An order's `offer_id` shows which offer it used.

@@ -233,7 +233,8 @@ async function orderProblem(order, reason) {
 }
 
 // ---- Messaging ----
-async function newMessage(toUserId, { fromName, listingName, preview, conversationId }) {
+async function newMessage(toUserId, { fromName, listingName, preview, conversationId, kind, listingId }) {
+  if (kind) return offerEmail(toUserId, { fromName, listingName, preview, conversationId, kind, listingId });
   const to = await emailFor(toUserId);
   const link = `${SITE}/?view=messages&c=${encodeURIComponent(conversationId)}`;
   await send(to, `New message about ${listingName || 'your gear'}`,
@@ -241,6 +242,25 @@ async function newMessage(toUserId, { fromName, listingName, preview, conversati
      <p style="background:#F3F5F8;padding:12px 14px;border-radius:8px;white-space:pre-wrap;">${esc(preview)}</p>
      <p style="margin-top:20px;"><a href="${link}" style="background:#1E4FD6;color:#fff;padding:11px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Reply on LockerRoom</a></p>
      <p style="font-size:13px;color:#6B7280;">Replying to this email won't reach them. For your safety, keep all messages and payments on LockerRoom.</p>`);
+}
+
+async function offerEmail(toUserId, { fromName, listingName, preview, conversationId, kind, listingId }) {
+  const to = await emailFor(toUserId);
+  const thread = `${SITE}/?view=messages&c=${encodeURIComponent(conversationId)}`;
+  const item = esc(listingName || 'your gear');
+  const { data: listing } = kind === 'accepted' && listingId ? await supabaseAdmin.from('listings').select('seller_id').eq('id', listingId).maybeSingle() : { data: null };
+  const toBuyer = listing && listing.seller_id !== toUserId;
+  const copy = {
+    offer: { subject: `New offer on ${listingName || 'your gear'}`, lead: `<b>${esc(fromName)}</b> made an offer on <b>${item}</b>:`, tail: 'You have 48 hours to accept, decline or name another price.', label: 'Answer the offer', link: thread },
+    accepted: toBuyer
+      ? { subject: `Offer accepted: ${listingName || 'your item'}`, lead: `<b>${esc(fromName)}</b> and you agreed on a price for <b>${item}</b>:`, tail: "You have 48 hours to buy it at that price. It isn't reserved, so someone else could still buy it first.", label: 'Buy it now', link: `${SITE}/l/${encodeURIComponent(listingId)}` }
+      : { subject: `Offer accepted: ${listingName || 'your gear'}`, lead: `<b>${esc(fromName)}</b> agreed to your price for <b>${item}</b>:`, tail: "They have 48 hours to pay. We'll email you as soon as it sells. Until then it stays up for everyone at the full price.", label: 'View the conversation', link: thread },
+    declined: { subject: `Offer declined: ${listingName || 'your item'}`, lead: `<b>${esc(fromName)}</b> declined the offer on <b>${item}</b>.`, tail: 'You can make another offer or send a message.', label: 'View the conversation', link: thread },
+  }[kind];
+  await send(to, copy.subject, `<p>${copy.lead}</p>
+     <p style="background:#F3F5F8;padding:12px 14px;border-radius:8px;white-space:pre-wrap;">${esc(preview)}</p>
+     <p>${copy.tail}</p>
+     <p style="margin-top:20px;"><a href="${copy.link}" style="background:#1E4FD6;color:#fff;padding:11px 18px;border-radius:8px;text-decoration:none;font-weight:600;">${copy.label}</a></p>`);
 }
 
 async function messageReported(conv, reporterId, reason, transcript) {

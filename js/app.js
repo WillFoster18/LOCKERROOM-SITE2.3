@@ -756,12 +756,20 @@ function renderHomeProof(){
 
 function scoreBarClass(v){ return v < 75 ? 'yellow' : ''; }
 
+// Prices this buyer has agreed with sellers: { [listingId]: { amount, until } }
+let myDeals = {};
+function withDeal(l){
+  const d = l && myDeals[l.id];
+  return d && Date.parse(d.until) > Date.now() && d.amount < l.price ? { ...l, price: d.amount, wasPrice: Number(l.price), deal: d } : l;
+}
+
 async function showDetail(id, opts = {}){
-  const l = listings.find(x=>String(x.id)===String(id));
-  if (!l) return;
+  const base = listings.find(x=>String(x.id)===String(id));
+  if (!base) return;
+  const l = withDeal(base);
   if (!opts.fromUrl && window.location.pathname !== `/l/${l.id}` && !isSample(l)) history.pushState({ listing: l.id }, '', `/l/${l.id}`);
   setListingMeta(l);
-  const i = listings.indexOf(l);
+  const i = listings.indexOf(base);
   const fit = fitFor(l);
 
   const proofBlock = l.proof
@@ -798,8 +806,9 @@ async function showDetail(id, opts = {}){
     <div class="detail-info">
       <div class="cat">${esc(l.cat)}</div>
       <h1>${esc(l.name)}</h1>
-      <div class="price-row"><span class="price">${priceHtml(l)}</span>${l.wasPrice ? `<span class="drop-chip">Price drop · save ${fmtMoney(Math.round((totalWithFee(l.wasPrice) - totalWithFee(l.price)) * 100) / 100)}</span>` : ''}${fit.score != null ? `<span class="fit-chip">${fit.score.toFixed(0)} Fit Confidence</span>` : ''}</div>
+      <div class="price-row"><span class="price">${priceHtml(l)}</span>${l.deal ? `<span class="drop-chip">Your agreed price</span>` : l.wasPrice ? `<span class="drop-chip">Price drop · save ${fmtMoney(Math.round((totalWithFee(l.wasPrice) - totalWithFee(l.price)) * 100) / 100)}</span>` : ''}${fit.score != null ? `<span class="fit-chip">${fit.score.toFixed(0)} Fit Confidence</span>` : ''}</div>
       <div class="price-breakdown">${fmtMoney(l.price)} item + ${fmtMoney(buyerFeeFor(l.price))} Buyer Protection${l.parcel && !l.shipsTo.length ? '' : ' · shipping calculated at checkout'}</div>
+      ${l.deal ? `<div class="deal-note"><b>You and the seller agreed on ${fmtMoney(l.price)}.</b> Buy it by ${fmtDateTime(l.deal.until)} to get this price. It isn't reserved, so someone else could still buy it first.</div>` : ''}
       <div class="seller-row">
         <div class="seller-avatar">${esc(initialsFor(l.seller))}</div>
         <div>Sold by <b>${esc(l.seller)}</b>${l.club ? ` · ${esc(l.club)}` : ''}${l.team ? `<span class="team-badge">Verified Team · ${esc(l.team)}</span>` : ''}${l.location ? ' · ' + esc(l.location) : ''}</div>
@@ -828,6 +837,7 @@ async function showDetail(id, opts = {}){
           ? `<button class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed;">Shipping not set up for this listing</button>`
           : `${shipChoiceHtml(l)}${protectionHtml(l)}<button class="btn btn-primary" id="buy-now-btn" onclick="handleBuyNow('${l.id}')">Buy Now — ${fmtMoney(totalWithFee(l.price))} + shipping</button>`}
         ${!isSample(l) && !(currentUser && l.sellerId === currentUser.id) ? `<p class="legal-agree" style="margin-top:10px; width:100%;">Used gear, sold by an independent seller. By buying, you agree to the <a href="#" data-view="terms" onclick="event.preventDefault(); switchView('terms')">Terms</a> and <a href="#" onclick="event.preventDefault(); switchView('refunds')">Buyer Protection Policy</a>.</p>` : ''}
+        ${isSample(l) || l.deal || (currentUser && l.sellerId === currentUser.id) ? '' : `<button class="btn btn-dark" onclick="makeOffer('${l.id}')">Make an Offer</button>`}
         ${currentUser && l.sellerId === currentUser.id ? '' : `<button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="askAboutListing('${l.id}')">Message Seller</button>`}
       </div>
     </div>
@@ -1820,6 +1830,93 @@ function attachFilterHint(textarea, hintEl, sendBtn, opts){
   return update;
 }
 
+const MIN_OFFER_SHARE = 0.5; // same as api/messages.js
+
+// Asks for a price. Shows what the buyer would pay all-in. Resolves { amount, note } or null.
+function offerDialog({ title, itemName, asking, askNote, forBuyer }){
+  const low = Math.ceil(asking * MIN_OFFER_SHARE);
+  return new Promise(resolve => {
+    const wrap = document.createElement('div');
+    wrap.className = 'ui-dialog-backdrop';
+    wrap.innerHTML = `<div class="ui-dialog msg-compose" role="dialog" aria-modal="true">
+      <h3>${esc(title)}</h3>
+      <p>${itemName ? `<b>${esc(itemName)}</b> · ` : ''}asking ${fmtMoney(asking)}</p>
+      <label class="ui-label" for="offer-amount">${forBuyer ? 'Your offer (USD)' : 'Your price (USD)'}</label>
+      <div class="username-input"><span>$</span><input class="ui-dialog-input" id="offer-amount" inputmode="decimal" autocomplete="off" placeholder="${Math.round(asking * 0.9)}"></div>
+      <div class="ui-help" id="offer-help"></div>
+      ${askNote ? '<label class="ui-label" for="offer-note">Message <span class="muted">(optional)</span></label><textarea class="ui-dialog-input" id="offer-note" rows="2" maxlength="900" placeholder="e.g. I can pick them up this weekend"></textarea>' : ''}
+      <div class="msg-hint" hidden></div>
+      <div class="ui-dialog-actions"><button class="btn btn-ghost ui-cancel" type="button">Cancel</button><button class="btn btn-primary ui-ok" type="button" disabled>Send offer</button></div>
+    </div>`;
+    document.body.appendChild(wrap);
+    const amt = wrap.querySelector('#offer-amount'), note = wrap.querySelector('#offer-note'), ok = wrap.querySelector('.ui-ok'), hint = wrap.querySelector('.msg-hint'), help = wrap.querySelector('#offer-help');
+    const update = () => {
+      const n = parsePrice(amt.value);
+      const bad = !amt.value.trim() ? null : !(n >= 1) ? 'Enter a price, for example 380.' : n >= asking ? `Offers need to be below the ${fmtMoney(asking)} asking price.` : n < low ? `The lowest offer for this item is ${fmtMoney(low)}.` : null;
+      const filter = note && note.value.trim() ? ContactFilter.checkMessage(note.value) : { ok: true };
+      hint.textContent = bad || (filter.ok ? '' : filter.message); hint.hidden = !hint.textContent;
+      ok.disabled = !(n >= 1) || !!hint.textContent;
+      help.textContent = ok.disabled ? '' : forBuyer ? `You'd pay ${fmtMoney(totalWithFee(n))} with Buyer Protection, plus any shipping.` : `The buyer would pay ${fmtMoney(totalWithFee(n))} plus any shipping. You'd get ${fmtMoney(Math.round(n * 91) / 100)} after the 9% fee.`;
+    };
+    amt.addEventListener('input', update); if (note) note.addEventListener('input', update);
+    const done = (v) => { wrap.remove(); resolve(v); };
+    const send = () => { if (!ok.disabled) done({ amount: parsePrice(amt.value), note: note ? note.value.trim() : '' }); };
+    ok.onclick = send; amt.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+    wrap.querySelector('.ui-cancel').onclick = () => done(null);
+    wrap.addEventListener('click', e => { if (e.target === wrap) done(null); });
+    setTimeout(() => amt.focus(), 30);
+  });
+}
+
+async function makeOffer(id){
+  const l = listings.find(x => String(x.id) === String(id));
+  if (!l) return;
+  if (!currentUser) { openAuthModal(); notify('Sign in or create a free account to make an offer.', 'info', 'Make an offer'); return; }
+  const o = await offerDialog({ title: 'Make an offer', itemName: l.name, asking: Number(l.price), askNote: true, forBuyer: true });
+  if (!o) return;
+  try {
+    const { conversationId } = await sendWithAgeCheck({ action: 'offer', listingId: id, amount: o.amount, body: o.note });
+    pendingConversationId = conversationId;
+    switchView('messages');
+    notify("The seller has 48 hours to answer. We'll email you when they do.", 'success', `Offered ${fmtMoney(o.amount)}`);
+  } catch (e) { notifyError(e.message, "Couldn't send your offer"); }
+}
+
+async function answerOffer(offerId, action, conversationId, listingId, role){
+  try {
+    if (action === 'offerCounter') {
+      const l = listings.find(x => String(x.id) === String(listingId));
+      if (!l) { notify('This item is no longer for sale.', 'info', 'No longer available'); return; }
+      const o = await offerDialog({ title: 'Name another price', itemName: l.name, asking: Number(l.price), forBuyer: l.sellerId !== currentUser.id });
+      if (!o) return;
+      await sendWithAgeCheck({ action, offerId, amount: o.amount });
+    } else {
+      if (action === 'offerAccept' && !(await askConfirm('Accept this offer?', role === 'buyer' ? "You'll have 48 hours to buy at this price. It isn't reserved, so someone else could still buy it first." : 'The buyer gets 48 hours to pay this price. The item stays up for everyone until someone buys it.', { confirmText: 'Accept' }))) return;
+      await sendWithAgeCheck({ action, offerId });
+    }
+    await refreshUnreadBadge();
+    await openThread(conversationId);
+    if (action === 'offerAccept') notify('Price agreed for the next 48 hours.', 'success', 'Offer accepted');
+  } catch (e) { notifyError(e.message, "Couldn't answer the offer"); }
+}
+
+const OFFER_LABELS = { pending: 'Waiting for an answer', accepted: 'Accepted', declined: 'Declined', expired: 'Expired', replaced: 'Replaced by a newer offer' };
+function offerCardHtml(m, c){
+  const o = m.offer;
+  const note = m.body.split('\n').slice(1).join('\n');
+  const listed = c.listingId && listings.some(x => String(x.id) === String(c.listingId));
+  const args = (a) => `answerOffer('${esc(o.id)}','${a}','${esc(c.id)}','${esc(c.listingId)}','${esc(c.role)}')`;
+  const actions = c.blocked ? '' : o.status === 'pending' && !o.mine && listed
+    ? `<div class="offer-actions"><button class="btn btn-primary" onclick="${args('offerAccept')}">Accept</button><button class="btn btn-ghost" onclick="${args('offerCounter')}">Counter</button><button class="link-btn danger" onclick="${args('offerDecline')}">Decline</button></div>`
+    : o.status === 'accepted' && c.role === 'buyer' && listed && !c.orderStatus
+    ? `<div class="offer-actions"><button class="btn btn-primary" onclick="showDetail('${esc(c.listingId)}')">Buy at this price</button></div>` : '';
+  const when = o.status === 'pending' ? (o.mine ? ` · until ${fmtDateTime(o.until)}` : ` by ${fmtDateTime(o.until)}`) : o.status === 'accepted' ? ` · buy by ${fmtDateTime(o.until)}` : '';
+  return `<div class="offer-card ${m.mine ? 'mine' : 'theirs'} is-${esc(o.status)}">
+    <span>${m.mine ? 'Your offer' : `${esc(c.otherName.split(' · ')[0])}'s offer`}</span><b>${fmtMoney(o.amount)}</b>
+    ${note ? `<p>${esc(note)}</p>` : ''}<small>${esc(!listed && o.status === 'pending' ? 'Item no longer for sale' : o.status === 'pending' && !o.mine ? 'Answer' : OFFER_LABELS[o.status] || o.status)}${listed ? when : ''}</small>${actions}</div>`;
+}
+function fmtDateTime(iso){ return new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+
 function composeMessageDialog(l){
   return new Promise(resolve => {
     const wrap = document.createElement('div');
@@ -1916,7 +2013,7 @@ function renderThread({ conversation: c, messages }, silent){
   const listingLink = c.listingId && listings.some(x => String(x.id) === String(c.listingId))
     ? `<button class="link-btn" onclick="showDetail('${esc(c.listingId)}')">View listing</button>` : '';
   const orderNote = c.orderStatus ? `<button class="link-btn" onclick="switchView('orders')">View order</button>` : '';
-  const bubbles = messages.map(m => `<div class="msg-bubble ${m.mine ? 'mine' : 'theirs'}"><div>${esc(m.body)}</div><time>${esc(timeAgo(m.createdAt))}</time></div>`).join('')
+  const bubbles = messages.map(m => m.offer ? offerCardHtml(m, c) : `<div class="msg-bubble ${m.mine ? 'mine' : 'theirs'}"><div>${esc(m.body)}</div><time>${esc(timeAgo(m.createdAt))}</time></div>`).join('')
     || `<p class="muted" style="text-align:center;">No messages yet. Say hi!</p>`;
 
   if (silent && thread.querySelector('.msg-bubbles')) {
@@ -2024,9 +2121,16 @@ function setUnreadBadge(n){
   b.hidden = !n;
   b.textContent = n > 9 ? '9+' : String(n || '');
 }
+function setDeals(offers){
+  const before = JSON.stringify(myDeals);
+  myDeals = Object.fromEntries((offers || []).map(o => [o.listingId, o]));
+  // If they're looking at that item right now, show the agreed price.
+  const id = listingIdFromPath();
+  if (before !== JSON.stringify(myDeals) && id && document.getElementById('view-detail').classList.contains('active')) showDetail(id, { fromUrl: true });
+}
 async function refreshUnreadBadge(){
-  if (!currentUser || !Backend.isConfigured) { setUnreadBadge(0); return; }
-  try { const d = await msgApi('/api/messages'); setUnreadBadge(d.unread); } catch (e) { /* quiet */ }
+  if (!currentUser || !Backend.isConfigured) { setUnreadBadge(0); setDeals([]); return; }
+  try { const d = await msgApi('/api/messages'); setUnreadBadge(d.unread); setDeals(d.offers); } catch (e) { /* quiet */ }
   if (!unreadPollTimer) unreadPollTimer = setInterval(() => { if (!document.hidden && currentUser) refreshUnreadBadge(); }, 60000);
 }
 
