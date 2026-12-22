@@ -1405,18 +1405,22 @@ async function msgApi(path, options = {}){
 
 // Sends a POST to /api/messages; if the account hasn't confirmed 18+, asks once and retries.
 async function sendWithAgeCheck(payload){
-  try {
-    return await msgApi('/api/messages', { method: 'POST', body: JSON.stringify(payload) });
-  } catch (e) {
-    if (e.code === 'username') {
-      if (!(await ensureUsername({ force: true }))) throw new Error('Choose a username to send messages.');
-      return await msgApi('/api/messages', { method: 'POST', body: JSON.stringify(payload) });
+  const post = (body) => msgApi('/api/messages', { method: 'POST', body: JSON.stringify(body) });
+  const handled = new Set();
+  // An account can need both steps (18+ and username), so keep going until it sends.
+  for (;;) {
+    try { return await post(payload); }
+    catch (e) {
+      if (!['age', 'username'].includes(e.code) || handled.has(e.code)) throw e;
+      handled.add(e.code);
+      if (e.code === 'username') {
+        if (!(await ensureUsername({ force: true }))) throw new Error('Choose a username to send messages.');
+      } else {
+        const ok = await askConfirm('Are you 18 or older?', "LockerRoom accounts are for adults. Junior racers can buy and sell through a parent's account.", { confirmText: "Yes, I'm 18+" });
+        if (!ok) throw new Error('Messages are only available to account holders who are 18 or older.');
+        await post({ action: 'confirmAge' });
+      }
     }
-    if (e.code !== 'age') throw e;
-    const ok = await askConfirm('Are you 18 or older?', "LockerRoom accounts are for adults. Junior racers can buy and sell through a parent's account.", { confirmText: "Yes, I'm 18+" });
-    if (!ok) throw new Error('Messages are only available to account holders who are 18 or older.');
-    await msgApi('/api/messages', { method: 'POST', body: JSON.stringify({ action: 'confirmAge' }) });
-    return await msgApi('/api/messages', { method: 'POST', body: JSON.stringify(payload) });
   }
 }
 
