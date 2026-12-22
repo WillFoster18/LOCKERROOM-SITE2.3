@@ -64,7 +64,12 @@ module.exports = async (req, res) => {
       const strip = (o, keys) => { const c = { ...o }; keys.forEach(k => delete c[k]); return c; };
       return res.status(200).json({
         purchases: (purchases.data || []).map(o => strip(o, ['transfer_amount', 'transfer_currency', 'fee_rate', 'buyer_email', 'label_url'])),
-        sales: sales.data || [],
+        // Sellers get the name and address to ship to, not the buyer's email or phone.
+        sales: (sales.data || []).map(o => {
+          const c = strip(o, ['buyer_email']);
+          if (c.shipping) c.shipping = strip(c.shipping, ['phone']);
+          return c;
+        }),
       });
     }
 
