@@ -902,7 +902,7 @@ async function handleListingSubmit(event){
   }
 
   const listing = {
-    seller_name: displayName, // the database replaces this with the name saved on the seller's profile
+    seller_name: `@${currentIdentity.username}`, // the database always stamps this from the seller's profile
     category,
     name: `${brand} ${modelSize}${spec.lengthCm ? ` ${spec.lengthCm}cm` : ''}${spec.bootLength ? ` ${spec.bootLength}` : ''}`.replace(/\s+/g, ' ').trim(),
     meta: `${discipline} · ${condition}`,
