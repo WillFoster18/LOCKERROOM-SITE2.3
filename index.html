@@ -25,7 +25,7 @@
 
 <header class="site">
   <div class="wrap nav">
-    <div class="brand">
+    <a class="brand" href="/" data-view="home" aria-label="LockerRoom home">
       <svg class="brand-mark" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <defs><clipPath id="lrClipNav"><rect x="0" y="0" width="100" height="100" rx="24"/></clipPath></defs>
         <g clip-path="url(#lrClipNav)">
@@ -36,17 +36,20 @@
         </g>
       </svg>
       LockerRoom
-    </div>
-    <nav class="links">
+    </a>
+    <nav class="links" aria-label="Main">
       <button data-view="home" class="navbtn active">Home</button>
       <button data-view="browse" class="navbtn">Browse</button>
       <button data-view="proof" class="navbtn">Proof Runs</button>
-      <button data-view="sell" class="navbtn">Sell</button>
-      <button data-view="listings" class="navbtn" id="listings-nav" style="display:none;">My Listings</button>
+      <button data-view="sell" class="navbtn nav-sell">Sell</button>
       <button data-view="messages" class="navbtn" id="messages-nav" style="display:none;">Messages<span class="nav-badge" id="messages-badge" hidden></span></button>
-      <button data-view="orders" class="navbtn" id="orders-nav" style="display:none;">My Orders</button>
-      <button onclick="openProfileModal()"><span id="profile-nav-label">Racer Profile</span></button>
-      <button onclick="openAuthModal()"><span id="auth-nav-label">Sign In</span></button>
+      <div class="acct-menu" id="acct-menu">
+        <div class="acct-head" id="acct-head"></div>
+        <button data-view="listings" class="navbtn" id="listings-nav" style="display:none;">My Listings</button>
+        <button data-view="orders" class="navbtn" id="orders-nav" style="display:none;">My Orders</button>
+        <button onclick="openProfileModal()"><span id="profile-nav-label">Racer Profile</span></button>
+        <button class="nav-signout" onclick="openAuthModal()"><span id="auth-nav-label">Sign In</span></button>
+      </div>
     </nav>
     <div class="nav-right">
       <button class="nav-cta" data-view="sell" aria-label="List your gear"><span class="cta-long">List Your Gear</span><span class="cta-short">Sell</span></button>
@@ -57,6 +60,7 @@
         </button>
         <div class="bell-panel" id="bell-panel" role="region" aria-label="Notifications" hidden></div>
       </div>
+      <button class="acct-btn" id="acct-btn" type="button" aria-label="Your account" aria-expanded="false" aria-controls="acct-menu" onclick="toggleAccountMenu()"></button>
       <button class="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" onclick="toggleMobileMenu()">
         <span></span><span></span><span></span>
       </button>

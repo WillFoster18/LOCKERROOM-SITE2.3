@@ -441,6 +441,9 @@ function updateAuthNav(){
   if (!label) return;
   if (!Backend.isConfigured) { label.textContent = 'Sign In'; return; }
   label.textContent = currentUser ? 'Sign Out' : 'Sign In';
+  document.querySelector('header.site').classList.toggle('signed-in', !!currentUser);
+  toggleAccountMenu(false);
+  renderAccountButton();
   label.parentElement.title = currentUser ? `Signed in as ${currentUser.email}` : '';
   const ordersNav = document.getElementById('orders-nav');
   if (ordersNav) ordersNav.style.display = currentUser ? '' : 'none';
@@ -1823,7 +1826,7 @@ function usernameDialog(opts = {}){
         const saved = await api('/api/account', { method: 'POST', body: JSON.stringify({ username: locked ? id.username : username, club: clubEl.value.trim() }) });
         currentIdentity = null;
         await loadIdentity(true);
-        renderSellIdentity();
+        renderSellIdentity(); renderAccountButton();
         await loadListings(); rerenderAll();
         done(saved);
         notify(`You're @${saved.username} on LockerRoom.`, 'success', 'Saved');
@@ -2263,6 +2266,25 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleBell
 // Coming back to the tab checks right away instead of waiting for the next minute.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && currentUser) refreshUnreadBadge(); });
 
+/* ---------------- Account menu (computers; phones use the main menu) ---------------- */
+async function renderAccountButton(){
+  const btn = document.getElementById('acct-btn'), head = document.getElementById('acct-head');
+  if (!currentUser) { btn.textContent = ''; head.textContent = ''; return; }
+  const uid = currentUser.id, email = currentUser.email || '';
+  const show = (name) => { btn.textContent = (name || email || '?').slice(0, 1).toUpperCase(); head.textContent = name ? `@${name}` : email; };
+  show(currentIdentity && currentIdentity.username);
+  try { const me = await loadIdentity(); if (currentUser && currentUser.id === uid && me) show(me.username); } catch (e) { /* the email is fine */ }
+}
+function toggleAccountMenu(force){
+  const header = document.querySelector('header.site');
+  const open = typeof force === 'boolean' ? force : !header.classList.contains('acct-open');
+  header.classList.toggle('acct-open', open);
+  document.getElementById('acct-btn').setAttribute('aria-expanded', String(open));
+  if (open) toggleBell(false);
+}
+document.addEventListener('click', (e) => { if (!e.target.closest('#acct-btn') && (e.target.closest('#acct-menu button') || !e.target.closest('#acct-menu'))) toggleAccountMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleAccountMenu(false); });
+
 /* ---------------- Mobile menu ---------------- */
 function toggleMobileMenu(force){
   const header = document.querySelector('header.site');
@@ -2289,6 +2311,7 @@ function switchView(name, opts = {}){
   document.querySelectorAll('.navbtn').forEach(b=>{
     b.classList.toggle('active', b.dataset.view===name);
   });
+  document.getElementById('acct-btn').classList.toggle('active', ['listings', 'edit', 'orders'].includes(name));
   window.scrollTo({top:0, behavior:'instant'});
   if (name === 'orders') loadOrdersView();
   if (name === 'listings') loadMyListings();
