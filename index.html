@@ -105,7 +105,7 @@
       <h3>Sign In</h3>
       <button class="modal-close" onclick="closeAuthModal()" aria-label="Close">&times;</button>
     </div>
-    <p class="modal-sub">Sign in to save your racer profile to your account and publish real listings.</p>
+    <p class="modal-sub">Sign in to buy, sell and message other racers.</p>
     <form id="auth-form" onsubmit="handleAuthSubmit(event,'signin')">
       <div>
         <label>Email</label>
@@ -120,6 +120,7 @@
         <button type="button" class="btn btn-primary" onclick="handleAuthSubmit(event,'signin')">Sign In</button>
         <button type="button" class="btn btn-ghost" onclick="handleAuthSubmit(event,'signup')">Create Account</button>
       </div>
+      <p class="auth-note"><button type="button" class="link-btn" onclick="forgotPassword()">Forgot password?</button></p>
       <p class="auth-note">New here? Enter your email and a password, tick the age box, then tap <b>Create Account</b>.</p>
     </form>
   </div>
@@ -187,7 +188,7 @@
             <div class="score-bar-row"><span class="label">Flex match</span><div class="score-bar-track"><div class="score-bar-fill" style="width:90%"></div></div><span class="pct">90%</span></div>
             <div class="score-bar-row"><span class="label">Gear freshness</span><div class="score-bar-track"><div class="score-bar-fill yellow" style="width:78%"></div></div><span class="pct">78%</span></div>
           </div>
-          <div class="score-note">Shell shows moderate wear at the buckle mounts — seller has confirmed no cracking. Recommended for club/academy-level training and racing.</div>
+          <div class="score-note">Boot length and flex are a close match for this racer. It has seen a season of races, so check the shell wear in the photos.</div>
         </div>
       </div>
     </div>
@@ -291,7 +292,7 @@
           <ul class="fit-steps" style="max-width:640px;">
             <li><span class="n">01</span><span>Email us with your program's name, location, and a contact person. We verify each program individually.</span></li>
             <li><span class="n">02</span><span>Once verified, your athletes and staff list at the 5% team rate.</span></li>
-            <li><span class="n">03</span><span>We'll walk you through any subscription options before anything is billed.</span></li>
+            <li><span class="n">03</span><span>Every team listing shows a Verified Team badge.</span></li>
           </ul>
           <a class="btn btn-ghost" href="mailto:support@shoplockerroom.com?subject=LockerRoom%20team%20account%20request">Email Us to Request an Account</a>
         </div>
@@ -583,18 +584,18 @@
     <div class="wrap">
       <div class="steps3">
         <div class="step-card"><div class="n">STEP 01</div><h3>Add the specs</h3><p>Brand, model, size, flex or last width, and honest wear condition. This feeds the Fit Confidence engine for every buyer who views it.</p></div>
-        <div class="step-card"><div class="n">STEP 02</div><h3>Add a Proof Run</h3><p>Upload a short clip of the gear being raced or trained on. Optional, but listings with Proof Runs sell faster and build buyer trust.</p></div>
+        <div class="step-card"><div class="n">STEP 02</div><h3>Add a Proof Run</h3><p>Upload a short clip of the gear being raced or trained on. Optional, but it shows buyers exactly what they're getting.</p></div>
         <div class="step-card"><div class="n">STEP 03</div><h3>Ship &amp; get paid</h3><p>Ship to the buyer and add tracking. LockerRoom holds the payment until the buyer confirms the gear arrived as described, then pays you through Stripe.</p></div>
       </div>
 
       <div class="fit-panel" style="margin-top:32px; grid-template-columns:1fr; gap:20px;">
         <div>
           <h2 style="font-size:24px;">Selling for a team or academy?</h2>
-          <p style="max-width:600px;">Verified team and academy accounts pay a 5% fee instead of 9% — applied immediately once your account is verified, not after a waiting period. New team accounts get a free trial before any subscription billing begins.</p>
+          <p style="max-width:600px;">Verified team and academy accounts pay a 5% fee instead of 9%, starting as soon as your account is verified.</p>
           <ul class="fit-steps" style="max-width:600px;">
             <li><span class="n">01</span><span>Request a team account and tell us about your program — we verify each one individually.</span></li>
-            <li><span class="n">02</span><span>Start listing right away at the 5% team rate during your free trial.</span></li>
-            <li><span class="n">03</span><span>After the trial, your subscription is invoiced directly — no card auto-charges while we're getting this right.</span></li>
+            <li><span class="n">02</span><span>Once you're verified, list at the 5% team rate.</span></li>
+            <li><span class="n">03</span><span>Every listing shows your Verified Team badge.</span></li>
           </ul>
           <button class="btn btn-ghost" data-view="teams">Request a Team Account</button>
         </div>
@@ -671,7 +672,7 @@
         </div>
         <div class="full ship-fields">
           <label>Shipping (buyer pays the live carrier price)</label>
-          <p class="ship-hint" style="margin:0 0 10px;">Buyers pay the live carrier price to their address at checkout. When it sells, you ship it with tracking (we tell you which service the buyer paid for), and the full shipping amount is added to your payout.</p>
+          <p class="ship-hint" style="margin:0 0 10px;">Buyers pay the live carrier price to their address at checkout. When it sells, you ship it with tracking (we tell you which service the buyer paid for), and the full shipping amount is added to your payout. If your label costs more than the buyer paid, you cover the difference, so enter your real box size.</p>
           <div class="ship-sub">Ships to</div>
           <div class="ship-to-checks">
             <label><input type="checkbox" id="sell-ships-ca" checked> Canada</label>
@@ -711,7 +712,7 @@
         <div class="full">
           <label>Proof Run (optional)</label>
           <div class="upload-box">
-            <b>Upload a short clip</b>Show this exact gear being raced or trained on. Boosts buyer confidence and search ranking.
+            <b>Upload a short clip</b>Show this exact gear being raced or trained on. 10 to 20 seconds is plenty (up to 50 MB).
             <input type="file" id="sell-proof-input" accept="video/*" style="margin-top:14px;" onchange="onProofRunFileSelected(this)">
           </div>
           <div id="sell-proof-preview"></div>
@@ -767,7 +768,7 @@
 </footer>
 
 <script src="/js/config.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/js/vendor/supabase-2.120.0.js"></script>
 <script src="/js/backend.js"></script>
 <script src="/js/fit-confidence.js"></script>
 <script src="/js/contact-filter.js"></script>

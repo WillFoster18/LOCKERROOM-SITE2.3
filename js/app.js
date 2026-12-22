@@ -43,6 +43,7 @@ let currentProfile = null;  // racer profile, from Supabase or localStorage depe
 let pendingProofFile = null; // file staged in the sell form before the listing exists yet
 let pendingViewAfterInit = null;  // e.g. 'orders' after returning from Stripe
 let pendingPayoutsRefresh = false; // Stripe onboarding link expired; make a new one
+let pendingCheckoutCancel = null;  // order id, after backing out of Stripe Checkout
 let pendingConversationId = null;  // from a "new message" email link
 
 /* ---------------- Boot sequence ---------------- */
@@ -50,7 +51,11 @@ async function init(){
   if (Backend.isConfigured) {
     currentUser = await Backend.getCurrentUser();
     Backend.onAuthChange(async (user) => {
+      // This also fires when a tab regains focus. Only react when the person
+      // changes, so half-written messages and forms aren't wiped.
+      const same = (user?.id || null) === (currentUser?.id || null);
       currentUser = user;
+      if (same) return;
       await loadProfileForContext();
       updateAuthNav();
       rerenderAll();
@@ -58,10 +63,21 @@ async function init(){
     });
   }
   await loadProfileForContext();
+  if (pendingCheckoutCancel) {
+    // Put the item back on sale before loading listings, so it's there to look at.
+    const id = pendingCheckoutCancel;
+    pendingCheckoutCancel = null;
+    if (currentUser) {
+      try { await api('/api/orders', { method: 'POST', body: JSON.stringify({ orderId: id, action: 'cancelCheckout' }) }); }
+      catch (e) { console.error(e); }
+    }
+    notify("No payment was made. It's still for sale if you change your mind.", 'info', 'Checkout cancelled');
+  }
   await loadListings();
   updateAuthNav();
   updateProfileBadge();
   rerenderAll();
+  handleEmailLink();
   if (pendingPayoutsRefresh && currentUser) { startPayoutOnboarding(); return; }
   if (pendingViewAfterInit === 'messages' && !currentUser) { openAuthModal(); notify('Sign in to read and reply to your messages.', 'info', 'Messages'); }
   if (pendingViewAfterInit && currentUser) { switchView(pendingViewAfterInit); return; }
@@ -301,11 +317,56 @@ function closeAuthModal(){
   document.getElementById('auth-modal').classList.remove('open');
 }
 
+// What to say after someone arrives from an email link (confirm or reset).
+function handleEmailLink(){
+  const { type, errorCode } = Backend.emailLink || {};
+  if (!type && !errorCode) return;
+  if (window.location.hash) history.replaceState({}, '', window.location.pathname + window.location.search);
+  if (errorCode) { notifyError('That email link has expired or was already used. Try signing in, or ask for a new one.', 'Link expired'); openAuthModalIfSignedOut(); return; }
+  if (type === 'recovery' && currentUser) { newPasswordDialog(); return; }
+  if (type === 'signup' && currentUser) notify("Your email is confirmed and you're signed in.", 'success', 'Welcome to LockerRoom');
+}
+function openAuthModalIfSignedOut(){ if (!currentUser) openAuthModal(); }
+
+async function forgotPassword(){
+  const typed = document.getElementById('auth-email').value.trim();
+  const email = typed || await askInput('Reset your password', 'Enter the email you signed up with.', { placeholder: 'you@example.com', confirmText: 'Send link' });
+  if (!email) return;
+  try {
+    await Backend.sendPasswordReset(email.trim());
+    closeAuthModal();
+    notify(`If ${email.trim()} has an account, a link to set a new password is on its way. Check spam if you don't see it.`, 'success', 'Check your inbox');
+  } catch (e) { notifyError(e.message, "Couldn't send the link"); }
+}
+
+function newPasswordDialog(){
+  const wrap = document.createElement('div');
+  wrap.className = 'ui-dialog-backdrop';
+  wrap.innerHTML = `<div class="ui-dialog" role="dialog" aria-modal="true">
+    <h3>Set a new password</h3>
+    <p>At least 6 characters.</p>
+    <input type="password" class="ui-dialog-input" id="new-password" autocomplete="new-password" minlength="6">
+    <div class="msg-hint" hidden></div>
+    <div class="ui-dialog-actions"><button class="btn btn-primary ui-ok" type="button">Save password</button></div>
+  </div>`;
+  document.body.appendChild(wrap);
+  const field = wrap.querySelector('#new-password');
+  const hint = wrap.querySelector('.msg-hint');
+  const save = async () => {
+    if (field.value.length < 6) { hint.textContent = 'Use at least 6 characters.'; hint.hidden = false; return; }
+    try { await Backend.setPassword(field.value); wrap.remove(); notify('Your new password is saved.', 'success', "You're signed in"); }
+    catch (e) { hint.textContent = e.message; hint.hidden = false; }
+  };
+  wrap.querySelector('.ui-ok').onclick = save;
+  field.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
+  setTimeout(() => field.focus(), 30);
+}
+
 async function handleAuthSubmit(event, mode){
   event.preventDefault();
   const email = document.getElementById('auth-email').value.trim();
   const password = document.getElementById('auth-password').value;
-  if (!email || !password) return;
+  if (!email || !password) { notify('Enter your email and a password.', 'info', 'Almost there'); return; }
 
   try {
     if (mode === 'signup') {
@@ -394,6 +455,20 @@ function fitChipHtml(listing){
 
 /* ---------------- Render helpers ---------------- */
 function grad(i){ return gradients[i % gradients.length]; }
+// Safe to place inside url('...'), src="..." and onclick="...'...'".
+function mediaUrl(u){
+  const s = String(u || '');
+  if (!/^https:\/\//i.test(s)) return '';
+  return encodeURI(s).replace(/['()&]/g, c => ({ "'": '%27', '(': '%28', ')': '%29', '&': '%26' }[c]));
+}
+// Reads "480", "$480", "1,200" and "1,200.50". Returns NaN for anything else.
+function parsePrice(v){
+  const s = String(v ?? '').replace(/[\s$]|usd/gi, '');
+  if (!/^\d{1,3}(,\d{3})+(\.\d{1,2})?$|^\d+(\.\d{1,2})?$/.test(s)) return NaN;
+  return Math.round(Number(s.replace(/,/g, '')) * 100) / 100;
+}
+const FILTER_CATEGORIES = { Suits: ['Race Suit', 'Suits'], Poles: ['Poles', 'Protection'] };
+const GEAR_NOUN = { Skis: 'pair of skis', Boots: 'pair of boots', 'Race Suit': 'suit', Suits: 'suit', Poles: 'pair of poles', Protection: 'gear' };
 
 function isSample(l){ return String(l.id).startsWith('demo-'); }
 
@@ -501,7 +576,7 @@ function updateBuyTotal(price){
 function renderCard(l, i){
   const cover = l.photos && l.photos[0];
   return `<div class="card${l.featured ? ' card-featured' : ''}" onclick="showDetail('${l.id}')">
-    <div class="card-img${cover ? ' has-photo' : ''}" style="background:${cover ? `url('${encodeURI(cover)}')` : grad(i)}">
+    <div class="card-img${cover ? ' has-photo' : ''}" style="background:${cover ? `url('${mediaUrl(cover)}')` : grad(i)}">
       <span class="bib-tag">BIB ${esc(l.bib)}</span>${l.featured ? `<span class="featured-tag">★ Featured</span>` : ''}${isSample(l) ? `<span class="sample-tag">Sample</span>` : ''}${cover ? '' : esc(l.name.split(' ').slice(0,2).join(' '))}
     </div>
     <div class="card-body">
@@ -520,7 +595,7 @@ function renderCard(l, i){
 
 function renderBrowse(filter='all'){
   const el = document.getElementById('browse-grid');
-  const items = filter==='all' ? listings : listings.filter(l=>l.cat===filter);
+  const items = filter==='all' ? listings : listings.filter(l => (FILTER_CATEGORIES[filter] || [filter]).includes(l.cat));
   if (!items.length) {
     const what = filter==='all' ? 'gear' : ({Skis:'skis',Boots:'boots',Suits:'race suits',Poles:'poles or protection'}[filter] || 'gear');
     el.innerHTML = `<div class="empty-state">
@@ -588,7 +663,7 @@ function renderFeedSlide(entry, i){
   const l = entry.listing;
   const fit = fitFor(l);
   const media = entry.videoUrl
-    ? `<video class="feed-video" src="${entry.videoUrl}" loop muted playsinline></video>`
+    ? `<video class="feed-video" src="${mediaUrl(entry.videoUrl)}" loop muted playsinline></video>`
     : `<div class="feed-fallback" style="background:${grad(entry.gradIndex ?? i)}"></div>`;
 
   return `<div class="feed-slide" data-listing-id="${l.id}">
@@ -661,7 +736,7 @@ async function showDetail(id, opts = {}){
           <span class="badge">PROOF RUN</span>
           <div class="play">▶</div>
         </div>
-        <div class="proof-caption"><b>${esc(l.seller)}</b><span>racing on this exact ${esc(l.cat.toLowerCase().slice(0,-1))}</span></div>
+        <div class="proof-caption"><b>${esc(l.seller)}</b><span>racing on this exact ${esc(GEAR_NOUN[l.cat] || 'gear')}</span></div>
       </div>`
     : `<div class="score-note" style="margin-top:16px;">No Proof Run uploaded yet for this listing.</div>`;
 
@@ -681,8 +756,8 @@ async function showDetail(id, opts = {}){
   document.getElementById('detail-content').innerHTML = `
     <div>
       ${l.photos && l.photos.length
-        ? `<div class="detail-media has-photo" id="detail-main-photo" style="background:url('${encodeURI(l.photos[0])}')"><span class="bib-tag">BIB ${esc(l.bib)}</span></div>
-           ${l.photos.length > 1 ? `<div class="detail-thumbs">${l.photos.map((u, n) => `<img src="${encodeURI(u)}" alt="Photo ${n + 1}" class="${n === 0 ? 'active' : ''}" onclick="showDetailPhoto(this, '${encodeURI(u)}')">`).join('')}</div>` : ''}`
+        ? `<div class="detail-media has-photo" id="detail-main-photo" style="background:url('${mediaUrl(l.photos[0])}')"><span class="bib-tag">BIB ${esc(l.bib)}</span></div>
+           ${l.photos.length > 1 ? `<div class="detail-thumbs">${l.photos.map((u, n) => `<img src="${mediaUrl(u)}" alt="Photo ${n + 1}" class="${n === 0 ? 'active' : ''}" onclick="showDetailPhoto(this, '${mediaUrl(u)}')">`).join('')}</div>` : ''}`
         : `<div class="detail-media" style="background:${grad(i)}"><span class="bib-tag">BIB ${esc(l.bib)}</span>${esc(l.name)}</div>`}
       ${proofBlock}
     </div>
@@ -733,7 +808,7 @@ async function showDetail(id, opts = {}){
     if (clips.length) {
       const videoEl = document.getElementById('detail-proof-video');
       if (videoEl) {
-        videoEl.outerHTML = `<video id="detail-proof-video" src="${clips[0].video_url}" controls style="width:100%; height:220px; background:#000; border-radius:0;"></video>`;
+        videoEl.outerHTML = `<video id="detail-proof-video" src="${mediaUrl(clips[0].video_url)}" controls playsinline preload="metadata" style="width:100%; height:220px; background:#000; border-radius:0;"></video>`;
       }
     }
   }
@@ -791,7 +866,8 @@ function checkCheckoutRedirect(){
     setTimeout(() => notify("Your payment went through and the seller has been told to ship. We'll email you the tracking number as soon as it's on its way.", 'success', 'Order placed. Thank you!'), 400);
     pendingViewAfterInit = 'orders';
   } else if (checkout === 'cancel') {
-    setTimeout(() => notify('No payment was made. The item is held for you for up to 30 minutes if you change your mind.', 'info', 'Checkout cancelled'), 400);
+    pendingCheckoutCancel = params.get('order');
+    params.delete('order');
   }
   const promoted = params.get('promoted');
   if (promoted === 'success') setTimeout(() => notify('Your listing now shows first in Browse with a ★ Featured badge. It can take a few seconds to appear.', 'success', "You're featured!"), 400);
@@ -820,6 +896,11 @@ function onProofRunFileSelected(input){
   if (!file) return;
   if (!file.type.startsWith('video/')) { notify('Choose a video file for your Proof Run.', 'info', 'Video needed'); return; }
 
+  if (file.size > 50 * 1024 * 1024) {
+    input.value = '';
+    notify('Videos can be up to 50 MB. Trim the clip to 10 to 20 seconds, or lower the recording quality, and try again.', 'info', 'Video too large');
+    return;
+  }
   pendingProofFile = file;
   const preview = document.getElementById('sell-proof-preview');
   const localUrl = URL.createObjectURL(file);
@@ -857,8 +938,8 @@ async function handleListingSubmit(event){
   const brand = f.querySelector('#sell-brand').value;
   const modelSize = f.querySelector('#sell-model-size').value;
   const condition = f.querySelector('#sell-condition').value;
-  const racesUsed = parseInt(f.querySelector('#sell-races-used').value, 10) || 0;
-  const price = parseFloat(f.querySelector('#sell-price').value) || 0;
+  const racesUsed = Math.max(0, parseInt(f.querySelector('#sell-races-used').value, 10) || 0);
+  const price = parsePrice(f.querySelector('#sell-price').value);
   const suitSize = category === 'Race Suit' ? f.querySelector('#sell-suit-size').value : '';
   if (category === 'Race Suit' && !suitSize) { notify('Pick the suit size so buyers get an accurate fit score.', 'info', 'Suit size needed'); return; }
   const numOrNull = (id) => { const v = String(f.querySelector(id)?.value || '').replace(',', '.').trim(); if (!v) return null; const n = Number(v); return Number.isFinite(n) ? n : NaN; };
@@ -881,7 +962,9 @@ async function handleListingSubmit(event){
   Object.keys(spec).forEach(k => { if (spec[k] == null) delete spec[k]; });
   const notes = String(f.querySelector('#sell-fit-notes')?.value || '').trim().slice(0, 600);
   if (!brand.trim() || !modelSize.trim()) { notify('Add the brand and the model or size so buyers know exactly what it is.', 'info', 'Brand and model needed'); return; }
-  if (!(price >= 1)) { notify('Add an asking price of at least $1.', 'info', 'Price needed'); return; }
+  if (!(price >= 1 && price <= 20000)) { notify('Enter your asking price in US dollars, for example 480 or 1,200.', 'info', 'Check the price'); return; }
+  const contact = [`${brand} ${modelSize}`, notes].map(t => t.trim() ? ContactFilter.checkMessage(t) : { ok: true }).find(r => !r.ok);
+  if (contact) { notify(`${contact.message.replace('in messages', 'in listings')} Buyers can message you on LockerRoom.`, 'info', 'Edit your listing text'); return; }
   const shipsTo = [];
   if (f.querySelector('#sell-ships-ca').checked) shipsTo.push('CA');
   if (f.querySelector('#sell-ships-us').checked) shipsTo.push('US');
@@ -929,11 +1012,19 @@ async function handleListingSubmit(event){
   const submitBtn = document.getElementById('sell-submit');
   if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Publishing…'; }
   try {
+    const photos = await Backend.preparePhotos(photoFiles);
     await Backend.saveShipFrom(currentUser.id, shipFrom);
     const created = await Backend.createListing(currentUser.id, listing);
-    await Backend.uploadListingPhotos(currentUser.id, created.id, photoFiles);
+    try {
+      await Backend.uploadListingPhotos(currentUser.id, created.id, photos);
+    } catch (e) {
+      // No photos means no listing: take it back down so trying again doesn't make two.
+      await Backend.removeListing(created.id).catch(() => {});
+      throw e;
+    }
     if (pendingProofFile) {
-      await Backend.uploadProofRun(currentUser.id, created.id, pendingProofFile);
+      try { await Backend.uploadProofRun(currentUser.id, created.id, pendingProofFile); }
+      catch (e) { console.error(e); notifyError(`Your listing is live, but the video didn't upload: ${e.message}`, 'Proof Run not added'); }
       pendingProofFile = null;
     }
     await loadListings();
@@ -1038,8 +1129,8 @@ async function editListingPrice(listingId){
   const l = listings.find(x => String(x.id) === String(listingId));
   const input = await askInput('Change your price', 'New asking price in USD.', { value: l ? l.price : '', placeholder: 'e.g. 450' });
   if (input === null) return;
-  const price = Math.round(parseFloat(input) * 100) / 100;
-  if (!(price >= 1)) { notify('Enter a price of at least $1.', 'info', 'Price needed'); return; }
+  const price = parsePrice(input);
+  if (!(price >= 1 && price <= 20000)) { notify('Enter a price in US dollars, for example 480 or 1,200.', 'info', 'Check the price'); return; }
   try {
     await Backend.updateListingPrice(listingId, price);
     await loadListings();
@@ -1191,14 +1282,21 @@ function shipTo(o){
   return `<div><b>Ship to:</b> ${esc(s.name)}, ${esc([a.line1, a.line2, a.city, a.state, a.postal_code, a.country].filter(Boolean).join(', '))}</div>`;
 }
 const CARRIERS = { canada_post: 'Canada Post', ups: 'UPS', fedex: 'FedEx', purolator: 'Purolator', usps: 'USPS', dhl_express: 'DHL Express', other: 'Other carrier' };
-const TRACK_LABELS = { PRE_TRANSIT: 'Label created, waiting for pickup', TRANSIT: 'In transit', DELIVERED: 'Delivered', RETURNED: 'Returned to sender', FAILURE: 'Delivery problem', UNKNOWN: 'Waiting for the carrier to scan it' };
+const TRACK_LABELS = { PRE_TRANSIT: 'Label created, waiting for pickup', TRANSIT: 'In transit', DELIVERED: 'Delivered', RETURNED: 'Returned to sender', FAILURE: 'Delivery problem', UNKNOWN: 'Waiting for the carrier to scan it', MISMATCH: 'Check the tracking number' };
+const TRACK_LINKS = {
+  canada_post: 'https://www.canadapost-postescanada.ca/track-reperage/en#/search?searchFor=',
+  ups: 'https://www.ups.com/track?tracknum=', fedex: 'https://www.fedex.com/fedextrack/?trknbr=',
+  usps: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=', purolator: 'https://www.purolator.com/en/shipping/tracker?pin=',
+};
 function carrierLabel(c){ return CARRIERS[c] || (c === 'shippo' ? 'Test carrier' : (c || '')); }
 function tracking(o){
   if (!o.tracking_number) return '';
   const st = o.tracking_carrier === 'other' ? 'Not tracked by LockerRoom'
     : (o.tracking_status ? (TRACK_LABELS[o.tracking_status] || o.tracking_status) : 'Checking with the carrier…');
-  const cls = o.tracking_status === 'DELIVERED' ? 'good' : (['RETURNED','FAILURE'].includes(o.tracking_status) ? 'bad' : '');
-  return `<div><b>Tracking:</b> ${esc(carrierLabel(o.tracking_carrier))} ${esc(o.tracking_number)} <span class="track-pill ${cls}">${esc(st)}</span></div>`;
+  const cls = o.tracking_status === 'DELIVERED' ? 'good' : (['RETURNED','FAILURE','MISMATCH'].includes(o.tracking_status) ? 'bad' : '');
+  const link = TRACK_LINKS[o.tracking_carrier];
+  const number = link ? `<a href="${link}${encodeURIComponent(o.tracking_number)}" target="_blank" rel="noopener">${esc(o.tracking_number)}</a>` : esc(o.tracking_number);
+  return `<div><b>Tracking:</b> ${esc(carrierLabel(o.tracking_carrier))} ${number} <span class="track-pill ${cls}">${esc(st)}</span></div>`;
 }
 function carrierSelectHtml(id){
   return `<select id="${id}"><option value="">Carrier…</option>${Object.entries(CARRIERS).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select>`;
@@ -1208,12 +1306,13 @@ function renderPurchase(o){
   let actions = '';
   if (o.status === 'paid' || o.status === 'shipped') {
     actions = `<div class="order-actions">
-      <button class="btn btn-primary" onclick="orderAction('${o.id}','confirm')">It arrived as described</button>
+      ${o.status === 'shipped' ? `<button class="btn btn-primary" onclick="orderAction('${o.id}','confirm')">It arrived as described</button>` : ''}
       ${o.buyer_protection === false ? '' : `<button class="btn btn-ghost" style="color:var(--navy); border-color:var(--frost);" onclick="reportProblem('${o.id}')">Report a problem</button>`}
     </div>`;
   }
   const hold = o.status === 'shipped' && o.release_at
     ? `<div>Delivered. If you don't confirm or report a problem by ${fmtDate(o.release_at)}, the seller is paid automatically.</div>`
+    : o.status === 'paid' ? `<div>The seller has 3 days to ship. We'll email you the tracking number, and your payment is held until it arrives.</div>`
     : o.status === 'shipped' ? `<div>The seller isn't paid until it's delivered and you've had a few days to check it.</div>` : '';
   return `<div class="order-row"><div>
       ${statusChip(o.status)}
@@ -1236,6 +1335,13 @@ function renderSale(o){
       ${carrierSelectHtml(`carrier-${o.id}`)}
       <input id="tracking-${o.id}" placeholder="Tracking number" value="${esc(o.tracking_number || '')}">
       <button class="btn btn-primary" onclick="markShipped('${o.id}')">Mark shipped</button>
+    </div>`;
+  }
+  if (o.status === 'shipped' && !o.delivered_at) {
+    actions = `<div class="order-actions"><details class="fix-tracking"><summary>Fix tracking number</summary>
+      ${carrierSelectHtml(`carrier-${o.id}`)}
+      <input id="tracking-${o.id}" placeholder="Tracking number" value="${esc(o.tracking_number || '')}">
+      <button class="btn btn-dark" onclick="markShipped('${o.id}')">Save tracking</button></details>
     </div>`;
   }
   const payout = o.status === 'released' && o.transfer_amount
@@ -1522,7 +1628,9 @@ async function openThread(id, opts = {}){
   try { data = await msgApi(`/api/messages?conversationId=${encodeURIComponent(id)}`); }
   catch (e) { if (!opts.silent) thread.innerHTML = `<div class="msg-empty"><p>${esc(e.message)}</p></div>`; return; }
   if (activeConversationId !== id) return;
+  if (!document.getElementById('view-messages').classList.contains('active')) return; // they've moved on
   renderThread(data, opts.silent);
+  if (opts.silent) return;
   refreshUnreadBadge();
   startThreadPolling();
 }
@@ -1630,7 +1738,7 @@ function startThreadPolling(){
   threadPollTimer = setInterval(() => {
     if (document.hidden || !activeConversationId) return;
     openThread(activeConversationId, { silent: true });
-  }, 8000);
+  }, 12000);
 }
 function stopThreadPolling(){ if (threadPollTimer) { clearInterval(threadPollTimer); threadPollTimer = null; } }
 

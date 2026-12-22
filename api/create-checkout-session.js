@@ -16,7 +16,7 @@
 
 const {
   stripe, supabaseAdmin, FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM,
-  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, isVerifiedTeamSeller, buyerFeeFor,
+  requireUser, siteOrigin, getSellerAccount, refreshSellerReadiness, isVerifiedTeamSeller, buyerFeeFor, cancelPendingCheckout,
 } = require('./_lib');
 const shippingLib = require('./_shipping');
 
@@ -36,6 +36,18 @@ module.exports = async (req, res) => {
     if (!listingId) return res.status(400).json({ error: 'Missing listingId.' });
     const country = String(shipTo || '').toUpperCase();
     if (!['CA', 'US'].includes(country)) return res.status(400).json({ error: 'Choose where the item is shipping to.' });
+
+    // A buyer has one checkout open at a time. Starting a new one closes the
+    // last, so coming back to the same item (or picking another) always works
+    // and nobody can tie up several listings at once.
+    const { data: openOrders } = await supabaseAdmin.from('orders').select('*')
+      .eq('buyer_id', buyer.id).eq('status', 'pending').limit(5);
+    for (const o of openOrders || []) {
+      const outcome = await cancelPendingCheckout(o);
+      if (outcome === 'paid' && o.listing_id === listingId) {
+        return res.status(400).json({ error: "You've already paid for this item. It's in My Orders." });
+      }
+    }
 
     const { data: listing, error: listingError } = await supabaseAdmin
       .from('listings').select('*').eq('id', listingId).single();
@@ -145,13 +157,17 @@ module.exports = async (req, res) => {
       },
       expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_MINUTES * 60,
       success_url: `${origin}/?checkout=success`,
-      cancel_url: `${origin}/?checkout=cancel`,
+      cancel_url: `${origin}/l/${listing.id}?checkout=cancel&order=${order.id}`,
       metadata: { orderId: order.id, listingId: listing.id, buyerId: buyer.id, sellerId: listing.seller_id },
     });
 
-    await supabaseAdmin.from('orders')
+    const { error: linkError } = await supabaseAdmin.from('orders')
       .update({ stripe_checkout_session_id: session.id })
       .eq('id', order.id);
+    if (linkError) {
+      await stripe.checkout.sessions.expire(session.id).catch(() => {});
+      throw linkError;
+    }
 
     return res.status(200).json({ url: session.url });
   } catch (err) {

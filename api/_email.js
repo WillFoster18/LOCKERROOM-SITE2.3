@@ -179,4 +179,50 @@ async function filterAbuse(userId, count) {
     `<p>User ${esc(userId)} (${esc(email || 'unknown email')}) had ${count} messages blocked by the contact-info filter in the last 24 hours. They may be trying to move a deal off LockerRoom.</p>`);
 }
 
-module.exports = { newMessage, messageReported, filterAbuse, orderPaid, orderShipped, orderDelivered, shipmentAlert, orderReleased, orderProblem, labelFailed };
+// ---- Things that need attention ----
+async function payoutFailed(order, reason) {
+  const sellerEmail = await emailFor(order.seller_id);
+  await send(ADMIN, `Payout failed: ${order.listing_name || 'order'} (order ${order.id})`,
+    `<p><b>A seller's payout didn't go through.</b> The daily job tries again unless it says to check Stripe.</p>
+     <p>Reason: ${esc(reason)}</p>
+     <p>Order: ${esc(order.id)}<br>Seller: ${esc(sellerEmail)}<br>Payment: ${esc(order.stripe_payment_intent_id)}</p>`);
+}
+
+async function lossAlert(order, what) {
+  const sellerEmail = await emailFor(order.seller_id);
+  await send(ADMIN, `Money at risk: ${order.listing_name || 'order'} (order ${order.id})`,
+    `<p><b>${esc(what)}</b> LockerRoom is out this money unless it's recovered from the seller.</p>
+     <p>Order: ${esc(order.id)}<br>Seller: ${esc(sellerEmail)}<br>Paid to seller: ${esc((Number(order.transfer_amount || 0) / 100).toFixed(2))} ${esc(String(order.transfer_currency || '').toUpperCase())}<br>Transfer: ${esc(order.stripe_transfer_id)}</p>
+     <p>In Stripe, open the transfer and choose Reverse to take it back from the seller's balance (Terms, section 4). For a dispute, also submit the listing, tracking and messages as evidence before Stripe's deadline.</p>`);
+}
+
+async function orderRefunded(order) {
+  const sellerEmail = await emailFor(order.seller_id);
+  const total = Number(order.amount) + Number(order.shipping_amount || 0) + Number(order.buyer_fee || 0);
+  await Promise.all([
+    send(order.buyer_email, `Refunded: ${order.listing_name}`,
+      `<p><b>Your ${usd(total)} payment for ${esc(order.listing_name)} has been refunded.</b></p>
+       <p>It goes back to your original payment method and usually shows up within 5 to 10 business days.</p>`),
+    send(sellerEmail, `Order refunded: ${order.listing_name}`,
+      `<p>The order for <b>${esc(order.listing_name)}</b> was refunded to the buyer, so there's no payout for it. If you haven't shipped it, please don't.</p>
+       <p>Still have the item? You can list it again any time.</p>`),
+  ]);
+}
+
+async function shipReminder(order) {
+  const sellerEmail = await emailFor(order.seller_id);
+  await send(sellerEmail, `Reminder: ship ${order.listing_name}`,
+    `<p><b>Your buyer is waiting on ${esc(order.listing_name)}.</b> It sold 3 days ago and isn't marked shipped yet.</p>
+     <p>If it's on its way, add the carrier and tracking number in My Orders. That's what starts your payout. If something's come up, reply to this email so we can sort it out with the buyer.</p>
+     ${shippingBlock(order.shipping)}${button('Add tracking')}`);
+}
+
+async function notShippedAlert(order) {
+  const sellerEmail = await emailFor(order.seller_id);
+  await send(ADMIN, `Not shipped after 6 days: ${order.listing_name} (order ${order.id})`,
+    `<p><b>The seller still hasn't marked this order shipped.</b> They were reminded at 3 days.</p>
+     <p>Order: ${esc(order.id)}<br>Buyer: ${esc(order.buyer_email)}<br>Seller: ${esc(sellerEmail)}</p>
+     <p>Contact the seller. If they can't ship, refund the buyer in Stripe (payment ${esc(order.stripe_payment_intent_id)}).</p>`);
+}
+
+module.exports = { payoutFailed, lossAlert, orderRefunded, shipReminder, notShippedAlert, newMessage, messageReported, filterAbuse, orderPaid, orderShipped, orderDelivered, shipmentAlert, orderReleased, orderProblem, labelFailed };

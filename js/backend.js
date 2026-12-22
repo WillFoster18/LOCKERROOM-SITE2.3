@@ -19,6 +19,11 @@ const Backend = (() => {
     cfg.SUPABASE_URL !== 'YOUR_SUPABASE_URL'
   );
 
+  // Supabase puts the result of an email link in the address after "#".
+  // Read it before the library clears it.
+  const linkParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const emailLink = { type: linkParams.get('type'), errorCode: linkParams.get('error_code') || linkParams.get('error') };
+
   const client = (isConfigured && window.supabase)
     ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY)
     : null;
@@ -33,7 +38,24 @@ const Backend = (() => {
     if (!client) throw new Error('Backend not configured yet.');
     const { data, error } = await client.auth.signUp({ email, password, options: metadata ? { data: metadata } : undefined });
     if (error) throw error;
+    // Supabase doesn't say so outright when an email already has an account:
+    // it returns a user with no sign-in methods.
+    if (data?.user && Array.isArray(data.user.identities) && !data.user.identities.length) {
+      throw new Error('That email already has an account. Sign in instead, or use "Forgot password?" to set a new one.');
+    }
     return data;
+  }
+
+  async function sendPasswordReset(email) {
+    if (!client) throw new Error('Backend not configured yet.');
+    const { error } = await client.auth.resetPasswordForEmail(email);
+    if (error) throw error;
+  }
+
+  async function setPassword(password) {
+    if (!client) throw new Error('Backend not configured yet.');
+    const { error } = await client.auth.updateUser({ password });
+    if (error) throw error;
   }
 
   async function signIn(email, password) {
@@ -56,7 +78,8 @@ const Backend = (() => {
 
   function onAuthChange(callback) {
     if (!client) return;
-    client.auth.onAuthStateChange((_event, session) => callback(session?.user || null));
+    // Run outside Supabase's own callback: calling the library from inside it can lock up.
+    client.auth.onAuthStateChange((_event, session) => setTimeout(() => callback(session?.user || null), 0));
   }
 
   async function getAccessToken() {
@@ -152,11 +175,19 @@ const Backend = (() => {
   }
 
   // Uploads photos into the seller's own folder and saves their URLs on the listing.
-  async function uploadListingPhotos(sellerId, listingId, files) {
+  // Turns the chosen files into upload-ready JPEGs. Done before the listing is
+  // created, so an unreadable photo never leaves a half-made listing behind.
+  async function preparePhotos(files) {
+    const blobs = [];
+    for (const f of files) blobs.push(await resizeImage(f));
+    return blobs;
+  }
+
+  async function uploadListingPhotos(sellerId, listingId, blobs) {
     if (!client) throw new Error('Backend not configured yet.');
     const urls = [];
-    for (let i = 0; i < files.length; i++) {
-      const blob = await resizeImage(files[i]);
+    for (let i = 0; i < blobs.length; i++) {
+      const blob = blobs[i];
       const path = `${sellerId}/${listingId}/${Date.now()}-${i}.jpg`;
       const { error } = await client.storage.from('listing-photos').upload(path, blob, { contentType: 'image/jpeg' });
       if (error) throw error;
@@ -184,10 +215,12 @@ const Backend = (() => {
 
   async function uploadProofRun(sellerId, listingId, file) {
     if (!client) throw new Error('Backend not configured yet.');
-    const path = `${sellerId}/${Date.now()}-${file.name}`;
+    // Phone and screen-recording names often have characters storage rejects.
+    const ext = (/\.(mp4|mov|webm|m4v|3gp)$/i.exec(file.name) || [, file.type === 'video/quicktime' ? 'mov' : 'mp4'])[1].toLowerCase();
+    const path = `${sellerId}/${Date.now()}.${ext}`;
     const { error: uploadError } = await client.storage
       .from('proof-runs')
-      .upload(path, file);
+      .upload(path, file, { contentType: file.type || 'video/mp4' });
     if (uploadError) throw uploadError;
 
     const { data: urlData } = client.storage.from('proof-runs').getPublicUrl(path);
@@ -227,10 +260,10 @@ const Backend = (() => {
   }
 
   return {
-    isConfigured,
+    isConfigured, emailLink, sendPasswordReset, setPassword,
     signUp, signIn, signOut, getCurrentUser, onAuthChange, getAccessToken,
     getProfile, saveProfile, getMyTeam, getShipFrom, saveShipFrom,
-    fetchListings, createListing, uploadListingPhotos, removeListing, updateListingPrice,
+    fetchListings, createListing, preparePhotos, uploadListingPhotos, removeListing, updateListingPrice,
     uploadProofRun, getProofRunsForListing, getAllProofRuns,
   };
 })();

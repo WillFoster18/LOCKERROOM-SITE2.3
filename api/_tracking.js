@@ -30,8 +30,12 @@ async function refreshTracking(order) {
     tracking_checked_at: new Date().toISOString(),
   };
   let newlyDelivered = false;
-  if (t.status === 'DELIVERED' && !order.delivered_at) {
-    const deliveredAt = t.date && !Number.isNaN(Date.parse(t.date)) ? new Date(t.date) : new Date();
+  const deliveredAt = t.date && !Number.isNaN(Date.parse(t.date)) ? new Date(t.date) : new Date();
+  if (t.status === 'DELIVERED' && deliveredAt.getTime() < Date.parse(order.created_at)) {
+    // Delivered before this order existed: it's some other parcel's number.
+    patch.tracking_status = 'MISMATCH';
+    patch.tracking_status_detail = 'This tracking number was delivered before the order was placed.';
+  } else if (t.status === 'DELIVERED' && !order.delivered_at) {
     const days = await holdDaysFor(order.seller_id);
     patch.delivered_at = deliveredAt.toISOString();
     patch.release_at = new Date(Math.max(Date.now(), deliveredAt.getTime()) + days * DAY).toISOString();

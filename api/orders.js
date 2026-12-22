@@ -4,12 +4,13 @@
        action 'ship'    (seller)  { carrier, trackingNumber } → marks shipped, starts the hold timer
        action 'confirm' (buyer)                                → buyer got it as described; pays the seller now
        action 'problem' (buyer)   { note }                     → freezes the payout for LockerRoom to review
+       action 'cancelCheckout' (buyer)                         → backed out of Stripe Checkout: put the item back on sale now
 */
 
 const {
-  supabaseAdmin, requireUser, releaseOrder,
+  supabaseAdmin, requireUser, releaseOrder, cancelPendingCheckout,
 } = require('./_lib');
-const { carrierAllowed, CARRIERS } = require('./_shipping');
+const { carrierAllowed } = require('./_shipping');
 const { refreshTracking } = require('./_tracking');
 const emails = require('./_email');
 const { stripe } = require('./_lib');
@@ -75,21 +76,28 @@ module.exports = async (req, res) => {
 
     if (action === 'ship') {
       if (order.seller_id !== user.id) return res.status(403).json({ error: 'Only the seller can mark this shipped.' });
-      if (order.status !== 'paid') return res.status(400).json({ error: 'This order can’t be marked shipped right now.' });
+      // 'shipped' is allowed too, so a seller can fix a mistyped tracking number before delivery.
+      const correcting = order.status === 'shipped' && !order.delivered_at;
+      if (order.status !== 'paid' && !correcting) return res.status(400).json({ error: 'This order can’t be marked shipped right now.' });
       const carrierKey = String(carrier || '').trim();
       if (!carrierAllowed(carrierKey)) return res.status(400).json({ error: 'Choose the carrier you shipped with.' });
       const number = String(trackingNumber || '').replace(/\s+/g, '').toUpperCase();
       if (number.length < 6) return res.status(400).json({ error: 'Add the full tracking number so the buyer can follow the package.' });
+      const { data: reused } = await supabaseAdmin.from('orders').select('id').eq('tracking_number', number.slice(0, 80)).neq('id', order.id).limit(1);
+      if (reused && reused.length) return res.status(400).json({ error: 'That tracking number is already on another order. Check the number on your receipt.' });
       const shippedAt = new Date();
       // No payout date yet: it's set once the carrier shows the parcel delivered.
       const { data: shippedOrder } = await supabaseAdmin.from('orders').update({
         status: 'shipped',
         tracking_carrier: carrierKey,
         tracking_number: number.slice(0, 80),
-        shipped_at: shippedAt.toISOString(),
+        shipped_at: order.shipped_at || shippedAt.toISOString(),
         release_at: null,
+        tracking_alerted_at: null,
+        tracking_status: null,
+        tracking_status_detail: null,
         updated_at: shippedAt.toISOString(),
-      }).eq('id', order.id).eq('status', 'paid').select('*').maybeSingle();
+      }).eq('id', order.id).eq('status', order.status).is('delivered_at', null).select('*').maybeSingle();
       if (shippedOrder) {
         const { order: tracked } = await refreshTracking(shippedOrder).catch(() => ({ order: shippedOrder }));
         await emails.orderShipped(tracked);
@@ -99,9 +107,18 @@ module.exports = async (req, res) => {
 
     if (action === 'confirm') {
       if (order.buyer_id !== user.id) return res.status(403).json({ error: 'Only the buyer can confirm delivery.' });
-      const result = await releaseOrder(order.id, ['shipped', 'paid']);
-      if (!result.ok) return res.status(400).json({ error: result.reason });
+      if (order.status === 'paid') return res.status(400).json({ error: "The seller hasn't marked this shipped yet. You can confirm once it has shipped and arrived." });
+      const result = await releaseOrder(order.id, ['shipped']);
+      // If the transfer itself failed, the buyer's part is still done: LockerRoom
+      // has been emailed and the daily job retries it.
+      if (!result.ok && !result.retrying) return res.status(400).json({ error: result.reason });
       return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'cancelCheckout') {
+      if (order.buyer_id !== user.id) return res.status(403).json({ error: 'Not your order.' });
+      const outcome = await cancelPendingCheckout(order);
+      return res.status(200).json({ ok: outcome === 'cancelled', outcome });
     }
 
     if (action === 'problem') {

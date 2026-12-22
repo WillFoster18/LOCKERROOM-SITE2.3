@@ -201,7 +201,7 @@ async function quoteForListing(listing, country, postal) {
     const cross = seller.country !== country;
     throw Object.assign(new Error(
       cross && tooBig
-        ? `This item is too large to ship to ${country === 'US' ? 'the US' : 'Canada'} through our carriers yet. Use "Ask a Question" and we'll help arrange shipping.`
+        ? `This item is too large to ship to ${country === 'US' ? 'the US' : 'Canada'} through our carriers yet. Email support@shoplockerroom.com and we'll help arrange shipping.`
         : "We couldn't get a shipping price to that address. Check the postal code and try again."
     ), { userFacing: true });
   }

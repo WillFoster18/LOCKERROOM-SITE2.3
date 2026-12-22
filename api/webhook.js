@@ -66,10 +66,11 @@ const now = () => new Date().toISOString();
 async function onBoostPaid(session) {
   const boostId = session.metadata?.boostId;
   if (!boostId) return;
-  const { data: boost } = await supabaseAdmin.from('listing_boosts')
+  const { data: boost, error } = await supabaseAdmin.from('listing_boosts')
     .update({ status: 'paid', paid_at: now() })
-    .eq('id', boostId).eq('status', 'pending')
+    .eq('id', boostId).in('status', ['pending', 'cancelled'])
     .select('*').maybeSingle();
+  if (error) throw error;
   if (!boost) return; // already handled
   const { data: listing } = await supabaseAdmin.from('listings')
     .select('featured_until').eq('id', boost.listing_id).maybeSingle();
@@ -90,7 +91,7 @@ async function onCheckoutCompleted(session) {
     ? { ...shippingDetails, phone: session.customer_details?.phone || shippingDetails.phone || null }
     : null;
 
-  const { data: order } = await supabaseAdmin
+  const { data: order, error: orderError } = await supabaseAdmin
     .from('orders')
     .update({
       status: 'paid',
@@ -105,8 +106,14 @@ async function onCheckoutCompleted(session) {
     .select('*')
     .maybeSingle();
 
-  if (order?.listing_id) {
-    await supabaseAdmin.from('listings').update({ status: 'sold' }).eq('id', order.listing_id);
+  if (orderError) throw orderError; // Stripe retries the event
+
+  // Uses the session's listing id so a retry still marks it sold.
+  const listingId = order?.listing_id || session.metadata?.listingId;
+  if (listingId) {
+    const { error: soldError } = await supabaseAdmin.from('listings').update({ status: 'sold' })
+      .eq('id', listingId).in('status', ['reserved', 'active']);
+    if (soldError) throw soldError;
   }
   if (order) {
     const withLabel = await buyLabelFor({ ...order, shipping: order.shipping || shipping });
@@ -135,20 +142,30 @@ async function onCheckoutExpired(session) {
 
 async function onChargeRefunded(charge) {
   if (!charge.refunded) return; // partial refunds are handled manually
-  await supabaseAdmin.from('orders')
+  const { data: order, error } = await supabaseAdmin.from('orders')
     .update({ status: 'refunded', updated_at: now() })
     .eq('stripe_charge_id', charge.id)
-    .neq('status', 'released');
+    .not('status', 'in', '("released","refunded")')
+    .select('*').maybeSingle();
+  if (error) throw error;
+  if (order) return emails.orderRefunded(order);
+  const { data: paidOut } = await supabaseAdmin.from('orders').select('*')
+    .eq('stripe_charge_id', charge.id).eq('status', 'released').maybeSingle();
+  if (paidOut) await emails.lossAlert(paidOut, 'You refunded a buyer after the seller was already paid.');
 }
 
 async function onDisputeCreated(dispute) {
   const note = `Card dispute opened: ${dispute.reason}`;
-  const { data: order } = await supabaseAdmin.from('orders')
+  const { data: order, error } = await supabaseAdmin.from('orders')
     .update({ status: 'problem', problem_note: note, updated_at: now() })
     .eq('stripe_charge_id', dispute.charge)
     .in('status', ['paid', 'shipped'])
     .select('*').maybeSingle();
-  if (order) await emails.orderProblem(order, note);
+  if (error) throw error;
+  if (order) return emails.orderProblem(order, note);
+  const { data: paidOut } = await supabaseAdmin.from('orders').select('*')
+    .eq('stripe_charge_id', dispute.charge).in('status', ['released', 'releasing']).maybeSingle();
+  if (paidOut) await emails.lossAlert(paidOut, `${note}. The seller was already paid.`);
 }
 
 const handler = async (req, res) => {

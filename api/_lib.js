@@ -126,6 +126,12 @@ async function releaseOrder(orderId, fromStatuses = ['shipped']) {
     // Transfer in the currency the charge actually settled in (a Canadian
     // platform may settle USD card payments in CAD).
     const charge = await stripe.charges.retrieve(claimed.stripe_charge_id, { expand: ['balance_transaction'] });
+    // Never pay a seller for money that went back, or may go back, to the buyer.
+    if (charge.refunded || charge.amount_refunded > 0) throw new Error('This payment was refunded (fully or partly), so it needs to be settled by hand.');
+    if (charge.disputed) {
+      const disputes = await stripe.disputes.list({ charge: charge.id, limit: 10 });
+      if (disputes.data.some(d => !['won', 'warning_closed'].includes(d.status))) throw new Error('This payment has a card dispute that is open or was lost.');
+    }
     const bt = charge.balance_transaction;
     const gross = bt.amount;                // settled amount, before Stripe fees, in minor units
     // The fee applies to the item price only; the seller keeps all of the shipping
@@ -167,17 +173,48 @@ async function releaseOrder(orderId, fromStatuses = ['shipped']) {
     return { ok: true };
   } catch (err) {
     console.error('Release failed for order', orderId, err);
-    // Put it back so it can be retried (next cron run or another confirm).
+    // Put it back with a payout date of now, so the daily job retries it even
+    // if tracking never showed the parcel delivered.
     await supabaseAdmin
       .from('orders')
-      .update({ status: originalStatus, updated_at: new Date().toISOString() })
+      .update({ status: originalStatus, release_at: claimed.release_at || new Date().toISOString(), updated_at: new Date().toISOString() })
       .eq('id', claimed.id)
       .eq('status', 'releasing');
-    return { ok: false, reason: 'Payout failed; it will be retried.' };
+    try { await require('./_email').payoutFailed(claimed, err.message); } catch (e) { console.error('Payout alert failed', e); }
+    return { ok: false, retrying: true, reason: 'Payout failed; it will be retried.' };
   }
 }
 
+/*
+  Ends a buyer's unpaid checkout and puts the item back on sale. Expiring the
+  Stripe session first means it can no longer be paid. If it was already paid,
+  the order is left alone. Returns 'cancelled', 'paid' or 'none'.
+*/
+async function cancelPendingCheckout(order) {
+  if (!order || order.status !== 'pending') return 'none';
+  if (order.stripe_checkout_session_id) {
+    const session = await stripe.checkout.sessions.retrieve(order.stripe_checkout_session_id);
+    if (session.status === 'complete') return 'paid';
+    if (session.status === 'open') {
+      try { await stripe.checkout.sessions.expire(session.id); }
+      catch (e) {
+        const again = await stripe.checkout.sessions.retrieve(session.id);
+        if (again.status === 'complete') return 'paid';
+        if (again.status === 'open') throw e;
+      }
+    }
+  }
+  const { data: cancelled } = await supabaseAdmin.from('orders')
+    .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+    .eq('id', order.id).eq('status', 'pending').select('listing_id').maybeSingle();
+  if (cancelled?.listing_id) {
+    await supabaseAdmin.from('listings').update({ status: 'active' }).eq('id', cancelled.listing_id).eq('status', 'reserved');
+  }
+  return 'cancelled';
+}
+
 module.exports = {
+  cancelPendingCheckout,
   stripe, supabaseAdmin,
   RELEASE_DAYS_AFTER_DELIVERY, RELEASE_DAYS_AFTER_DELIVERY_NEW_SELLER, NEW_SELLER_SALES,
   FEE_RATE_INDIVIDUAL, FEE_RATE_TEAM, BUYER_FEE, buyerFeeFor, BOOST_OPTIONS, AUTO_RELEASE_DAYS_AFTER_SHIPPING, SELLER_COUNTRIES,

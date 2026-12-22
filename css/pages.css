@@ -373,3 +373,10 @@ nav.links{flex-wrap:nowrap;}
 .username-input span{position:absolute; left:14px; top:12px; color:var(--frost-dark); font-size:15px; pointer-events:none;}
 .username-input .ui-dialog-input{padding-left:30px;}
 .username-input .ui-dialog-input:disabled{background:var(--snow); color:var(--frost-dark);}
+.fix-tracking summary{cursor:pointer; font-size:13px; font-weight:600; color:var(--gate-red);}
+.fix-tracking[open] summary{margin-bottom:8px;}
+.fix-tracking select, .fix-tracking input, .fix-tracking .btn{width:100%; margin-bottom:8px;}
+.track-pill{white-space:nowrap;}
+.order-meta a{color:var(--gate-red); font-weight:600;}
+.modal-box label.auth-age{display:flex; gap:10px; align-items:flex-start; font-family:var(--body); font-size:13px; font-weight:400; letter-spacing:0; text-transform:none; color:var(--graphite); line-height:1.5;}
+.modal-box .auth-age input[type="checkbox"]{flex:none; margin-top:2px;}

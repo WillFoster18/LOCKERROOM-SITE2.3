@@ -18,11 +18,9 @@ You get an email ("Problem reported"). The seller's payout is frozen (order stat
   `update orders set status = 'shipped', release_at = now() where id = '<order id>';`
   The next daily payout run (14:17 UTC) pays them.
 
-## Buyer questions (support@shoplockerroom.com)
+## Support email (support@shoplockerroom.com)
 support@ forwards to Will's Gmail through ImprovMX (improvmx.com). Order emails set Reply-To to support@ too.
-"Ask a Question" on a listing opens an email to support@ with the listing name and link. Forward the
-question to the seller (their email is in Supabase → Authentication → Users, matched by the listing's
-seller_id), then reply to the buyer. This keeps buyers' and sellers' emails private.
+Buyers and sellers talk to each other in Messages, so support@ is only for problems.
 
 ## Shipments and payouts
 Sellers pick a carrier and enter tracking. Every day at 14:17 UTC the payout job:
@@ -33,6 +31,17 @@ Sellers pick a carrier and enter tracking. Every day at 14:17 UTC the payout job
    confirmed after 14 days, or anything in transit 21+ days. Those payouts stay on hold.
 3. Pays out orders whose payout date has passed.
 
+4. Reminds sellers who haven't shipped after 3 days, and emails you ("Not shipped after 6 days").
+
+Other emails you may get:
+- **Payout failed:** the transfer to a seller didn't go through. It retries daily. If the payment was partly
+  refunded or disputed, settle it by hand in Stripe.
+- **Money at risk:** a refund or card dispute after the seller was already paid. Reverse the transfer in Stripe,
+  and answer the dispute before Stripe's deadline.
+
+Buyers can only confirm delivery after the order is marked shipped. Sellers can correct a tracking number until
+it's delivered. Partial refunds aren't automatic: refund in Stripe, then pay the seller's share by hand.
+
 Handle a "Check shipment" email by asking the seller for proof of shipping, then either refund the
 buyer in Stripe or release by hand with the SQL above.
 
@@ -41,7 +50,7 @@ buyer in Stripe or release by hand with the SQL above.
 ## Environment variables (Vercel → Settings → Environment Variables)
 | Name | What |
 |---|---|
-| `STRIPE_SECRET_KEY` | `sk_test_…` now; `sk_live_…` at launch |
+| `STRIPE_SECRET_KEY` | live key (`sk_live_…`) |
 | `STRIPE_WEBHOOK_SECRET` | from the Stripe webhook pointing at `https://shoplockerroom.com/api/webhook` |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | public Supabase project values |
 | `SUPABASE_SERVICE_ROLE_KEY` | server-only Supabase key |
