@@ -1137,7 +1137,7 @@ async function shareListing(id){
     <div class="story-preview" aria-live="polite"><span>Making your story image…</span></div>
     <div class="share-side">
       <h3>Share this listing</h3>
-      <p class="share-how"></p>
+      <div class="share-how"></div>
       <button class="btn btn-primary share-main" type="button" disabled>Share to Instagram</button>
       <button class="btn btn-ghost share-copy" type="button">Copy link</button>
       ${navigator.share ? '<button class="btn btn-ghost share-link-out" type="button">Send the link</button>' : ''}
@@ -1164,17 +1164,17 @@ async function shareListing(id){
     });
     if (!wrap.isConnected) return;
     imgUrl = URL.createObjectURL(blob);
-    $('.story-preview').innerHTML = `<img src="${imgUrl}" alt="Story image for ${esc(l.name)}">`;
+    $('.story-preview').innerHTML = `<img src="${imgUrl}" alt="Story image for ${esc(l.name)}"><span class="sticker-spot">Link sticker goes here</span>`;
     const fileName = `lockerroom-${(l.name || 'gear').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'gear'}.jpg`;
     const file = new File([blob], fileName, { type: 'image/jpeg' });
     const touch = window.matchMedia('(pointer: coarse)').matches;
     if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
-      how.innerHTML = 'Pick <b>Instagram</b>, then <b>Story</b>. We copy the link too, so you can add a <b>Link sticker</b> and paste it.';
-      main.onclick = () => { copy(); navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') notify('Press and hold the image to save it, then add it to your story.', 'info', "Couldn't open sharing"); }); };
+      how.innerHTML = `<ol class="share-steps"><li>Tap the button, then pick <b>Instagram</b> and <b>Story</b>.</li><li>In Instagram, tap the <b>sticker icon</b>, choose <b>Link</b> and paste. <span class="share-copied">We copy the link for you.</span></li><li>Drag the sticker to the spot shown and post. Anyone who taps it lands on this listing.</li></ol>`;
+      main.onclick = () => { copy().then(done => { $('.share-copied').textContent = done ? '✓ Link copied.' : 'Tap Copy link below first.'; }); navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') notify('Press and hold the image to save it, then add it to your story.', 'info', "Couldn't open sharing"); }); };
     } else {
       how.innerHTML = touch
-        ? 'Save the image and add it to your story. Then add a <b>Link sticker</b> and paste the link.'
-        : 'To post straight to your story, open this listing on your phone and tap Share. Or save the image here.';
+        ? 'Save the image and add it to your story. Then tap <b>Copy link</b>, add a <b>Link sticker</b> in Instagram and paste. Anyone who taps it lands on this listing.'
+        : '<b>Posting to your story? Do this on your phone.</b> Open this listing there and tap Share. The tappable link has to be added in the Instagram app.';
       main.textContent = 'Save image';
       main.onclick = () => { const a = document.createElement('a'); a.href = imgUrl; a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); };
     }

@@ -3,7 +3,7 @@
   Key content stays between y=250 and y=1580, clear of Instagram's own buttons.
 */
 const StoryImage = (() => {
-  const W = 1080, H = 1920, X = 80, INNER = W - X * 2;
+  const W = 1080, H = 1920, X = 80, INNER = W - X * 2, STICKER_Y = 1530;
 
   function loadPhoto(url) {
     return new Promise((resolve, reject) => {
@@ -79,7 +79,7 @@ const StoryImage = (() => {
     ctx.fillStyle = '#1E4FD6'; ctx.beginPath(); ctx.moveTo(0, 1560); ctx.lineTo(W, 900); ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
     logo(ctx, X, 250);
 
-    const top = 360, ph = 740;
+    const top = 350, ph = 600;
     if (img) {
       ctx.save();
       box(ctx, X, top, INNER, ph, 32); ctx.clip();
@@ -92,10 +92,10 @@ const StoryImage = (() => {
       if (proof) tag(ctx, '▶ Proof Run video', tx, top + ph - 92, 'rgba(10,11,13,.85)', '#fff');
     }
 
-    let y = img ? 1212 : 620;
+    let y = img ? 1054 : 560;
     ctx.fillStyle = '#fff';
-    ctx.font = `700 ${img ? 82 : 120}px Oswald, sans-serif`;
-    const lh = img ? 96 : 138;
+    ctx.font = `700 ${img ? 80 : 120}px Oswald, sans-serif`;
+    const lh = img ? 92 : 138;
     for (const line of lines(ctx, String(name || 'Race gear').toUpperCase(), INNER, img ? 2 : 4)) { ctx.fillText(line, X, y); y += lh; }
     if (meta) {
       ctx.font = '500 38px Inter, Arial, sans-serif';
@@ -109,6 +109,9 @@ const StoryImage = (() => {
       ctx.fillRect(px - 6, y - 26, ctx.measureText(was).width + 12, 5); ctx.globalAlpha = 1;
     }
     ctx.textAlign = 'right'; ctx.font = '600 36px Inter, Arial, sans-serif'; ctx.fillText('shoplockerroom.com', W - X, y);
+
+    // Room for Instagram's Link sticker, centred on STICKER_Y. Only that sticker can be tapped.
+    ctx.textAlign = 'center'; ctx.font = '700 38px Inter, Arial, sans-serif'; ctx.fillText('Tap the link to see this listing', W / 2, STICKER_Y - 88);
 
     return new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('No image'))), 'image/jpeg', 0.92));
   }

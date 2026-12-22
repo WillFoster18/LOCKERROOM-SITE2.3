@@ -181,7 +181,7 @@
   }
   .btn:hover{transform:translateY(-2px);}
   .btn-primary{background:var(--gate-red); color:var(--white);}
-  .btn-primary:hover{box-shadow:0 8px 20px rgba(225,54,46,0.35);}
+  .btn-primary:hover{box-shadow:0 8px 20px rgba(30,79,214,0.32);}
   .btn-ghost{background:transparent; color:var(--white); border:1.5px solid rgba(255,255,255,0.35);}
   .btn-ghost:hover{border-color:var(--white);}
   .btn-dark{background:var(--navy); color:var(--white);}

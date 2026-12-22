@@ -469,7 +469,7 @@ button.share-link{display:inline-flex; align-items:center; gap:7px; background:n
 .story-preview img{width:100%; height:100%; display:block;}
 .story-preview span{padding:16px;}
 .share-side{flex:1; display:flex; flex-direction:column; gap:10px;}
-.share-side p{margin:0 0 8px; font-size:14px;}
+.share-how{margin:0 0 8px; font-size:14px; line-height:1.5; color:#3b4350;}
 .share-side .btn{width:100%; justify-content:center;}
 .share-side .link-btn{align-self:center; padding:8px;}
 @media (max-width:600px){
@@ -490,3 +490,9 @@ button.share-link{display:inline-flex; align-items:center; gap:7px; background:n
   header.site .nav:has(#bell-wrap:not([hidden])) nav.links button{padding:9px 7px; font-size:13px;}
 }
 @media (max-width:350px){ .nav-right:has(#bell-wrap:not([hidden])) .nav-cta{display:none;} }
+
+.story-preview{position:relative;}
+.story-preview .sticker-spot{position:absolute; left:50%; top:79.7%; transform:translate(-50%,-50%); white-space:nowrap; padding:5px 10px; border:1.5px dashed rgba(255,255,255,.85); border-radius:7px; font-size:10.5px; font-weight:600; line-height:1.2;}
+.share-steps{margin:0; padding-left:20px; display:grid; gap:7px; font-size:14px; line-height:1.45;}
+.share-copied{font-weight:600;}
+@media (max-width:600px){ .story-preview .sticker-spot{font-size:9.5px; padding:4px 7px;} }
