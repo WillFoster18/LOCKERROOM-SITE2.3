@@ -83,9 +83,19 @@ const StoryImage = (() => {
     if (img) {
       ctx.save();
       box(ctx, X, top, INNER, ph, 32); ctx.clip();
-      const s = Math.max(INNER / img.naturalWidth, ph / img.naturalHeight);
-      const w = img.naturalWidth * s, h = img.naturalHeight * s;
-      ctx.drawImage(img, X + (INNER - w) / 2, top + (ph - h) / 2, w, h);
+      const iw = img.naturalWidth, ih = img.naturalHeight;
+      const place = (src, s) => ctx.drawImage(src, X + (INNER - iw * s) / 2, top + (ph - ih * s) / 2, iw * s, ih * s);
+      const fill = Math.max(INNER / iw, ph / ih), whole = Math.min(INNER / iw, ph / ih);
+      if (whole / fill > 0.85) place(img, fill); // close enough in shape that almost nothing is lost
+      else {
+        // Show the whole photo over a soft, darkened copy of itself (tiny copy scaled up, since Safari lacks canvas blur).
+        const tiny = document.createElement('canvas');
+        tiny.width = 24; tiny.height = Math.max(1, Math.round(24 * ih / iw));
+        tiny.getContext('2d').drawImage(img, 0, 0, tiny.width, tiny.height);
+        ctx.imageSmoothingQuality = 'high'; place(tiny, fill);
+        ctx.fillStyle = 'rgba(10,11,13,.45)'; ctx.fillRect(X, top, INNER, ph);
+        place(img, whole);
+      }
       ctx.restore();
       let tx = X + 28;
       if (was) tx += tag(ctx, 'Price drop', tx, top + ph - 92, '#fff', '#0A0B0D') + 14;

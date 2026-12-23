@@ -572,7 +572,7 @@ async function getShipQuote(listingId, price){
 // Buyer Protection: same formula as the server (2% of item, $3–$12). Ticked by default.
 const BUYER_FEE = { rate: 0.02, min: 3, max: 12 };
 function buyerFeeFor(price){ return Math.round(Math.min(BUYER_FEE.max, Math.max(BUYER_FEE.min, Number(price) * BUYER_FEE.rate)) * 100) / 100; }
-function fmtMoney(n){ return `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`; }
+function fmtMoney(n){ const d = Number(n) % 1 ? 2 : 0; return `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })}`; }
 function protectionOn(){ return true; } // Buyer Protection is included on every order
 // The all-in price, with the old one crossed out after a price drop.
 function priceHtml(l){
@@ -809,8 +809,12 @@ async function showDetail(id, opts = {}){
   document.getElementById('detail-content').innerHTML = `
     <div>
       ${l.photos && l.photos.length
-        ? `<div class="detail-media has-photo" id="detail-main-photo" style="background:url('${mediaUrl(l.photos[0])}')"><span class="bib-tag">BIB ${esc(l.bib)}</span></div>
-           ${l.photos.length > 1 ? `<div class="detail-thumbs">${l.photos.map((u, n) => `<img src="${mediaUrl(u)}" alt="Photo ${n + 1}" class="${n === 0 ? 'active' : ''}" onclick="showDetailPhoto(this, '${mediaUrl(u)}')">`).join('')}</div>` : ''}`
+        ? `<button type="button" class="photo-stage" id="photo-stage" onclick="openPhotoViewer()" aria-label="View photo full size">
+             <span class="photo-blur" style="background-image:url('${mediaUrl(l.photos[0])}')"></span>
+             <img src="${mediaUrl(l.photos[0])}" alt="${esc(l.name)}" onload="fitPhotoStage(this)">
+             <span class="bib-tag">BIB ${esc(l.bib)}</span>
+           </button>
+           ${l.photos.length > 1 ? `<div class="detail-thumbs">${l.photos.map((u, n) => `<button type="button" class="${n === 0 ? 'active' : ''}" aria-label="Photo ${n + 1} of ${l.photos.length}" data-src="${mediaUrl(u)}" onclick="showDetailPhoto(this)"><img src="${mediaUrl(u)}" alt=""></button>`).join('')}</div>` : ''}`
         : `<div class="detail-media" style="background:${grad(i)}"><span class="bib-tag">BIB ${esc(l.bib)}</span>${esc(l.name)}</div>`}
       ${proofBlock}
     </div>
@@ -1098,10 +1102,40 @@ function onListingPhotosSelected(input){
   row.innerHTML = files.slice(0, 6).map(f => `<img src="${URL.createObjectURL(f)}" alt="">`).join('');
 }
 
-function showDetailPhoto(thumb, url){
-  const main = document.getElementById('detail-main-photo');
-  if (main) main.style.backgroundImage = `url('${url}')`;
-  document.querySelectorAll('.detail-thumbs img').forEach(img => img.classList.toggle('active', img === thumb));
+function showDetailPhoto(thumb){
+  const stage = document.getElementById('photo-stage');
+  stage.querySelector('img').src = thumb.dataset.src;
+  stage.querySelector('.photo-blur').style.backgroundImage = `url('${thumb.dataset.src}')`;
+  document.querySelectorAll('.detail-thumbs button').forEach(b => b.classList.toggle('active', b === thumb));
+}
+// Shapes the photo box to the first photo (within reason). It then stays put while flipping through the rest.
+function fitPhotoStage(img){
+  img.onload = null;
+  if (img.naturalWidth) img.parentElement.style.aspectRatio = String(Math.min(1.5, Math.max(0.8, img.naturalWidth / img.naturalHeight)));
+}
+// Full-screen photos: arrows, swipe, Escape.
+function openPhotoViewer(){
+  const thumbs = [...document.querySelectorAll('.detail-thumbs button')];
+  const urls = thumbs.length ? thumbs.map(t => t.dataset.src) : [document.querySelector('#photo-stage img').src];
+  let n = Math.max(0, thumbs.findIndex(t => t.classList.contains('active')));
+  const wrap = document.createElement('div');
+  wrap.className = 'photo-viewer';
+  wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', 'Photos');
+  wrap.innerHTML = `<img alt=""><button type="button" class="pv-close" aria-label="Close">×</button>${urls.length > 1 ? '<button type="button" class="pv-nav pv-prev" aria-label="Previous photo">‹</button><button type="button" class="pv-nav pv-next" aria-label="Next photo">›</button><span class="pv-count"></span>' : ''}`;
+  document.body.appendChild(wrap);
+  const img = wrap.querySelector('img'), count = wrap.querySelector('.pv-count');
+  const show = (k) => { n = (k + urls.length) % urls.length; img.src = urls[n]; img.alt = `Photo ${n + 1} of ${urls.length}`; if (count) count.textContent = `${n + 1} / ${urls.length}`; if (thumbs[n]) showDetailPhoto(thumbs[n]); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); else if (urls.length > 1 && e.key === 'ArrowRight') show(n + 1); else if (urls.length > 1 && e.key === 'ArrowLeft') show(n - 1); };
+  const close = () => { document.removeEventListener('keydown', onKey); window.removeEventListener('popstate', close); wrap.remove(); const s = document.getElementById('photo-stage'); if (s) s.focus({ preventScroll: true }); };
+  document.addEventListener('keydown', onKey); window.addEventListener('popstate', close);
+  if (urls.length > 1) { wrap.querySelector('.pv-prev').onclick = () => show(n - 1); wrap.querySelector('.pv-next').onclick = () => show(n + 1); }
+  wrap.querySelector('.pv-close').onclick = close;
+  wrap.addEventListener('click', e => { if (e.target === wrap) close(); });
+  let x0 = null;
+  wrap.addEventListener('touchstart', e => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+  wrap.addEventListener('touchend', e => { if (x0 === null || urls.length < 2) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) show(n + (dx < 0 ? 1 : -1)); x0 = null; });
+  show(n);
+  wrap.querySelector('.pv-close').focus();
 }
 
 async function removeMyListing(listingId){
