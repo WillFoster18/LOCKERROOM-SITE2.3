@@ -817,6 +817,7 @@ async function showDetail(id, opts = {}){
            ${l.photos.length > 1 ? `<div class="detail-thumbs">${l.photos.map((u, n) => `<button type="button" class="${n === 0 ? 'active' : ''}" aria-label="Photo ${n + 1} of ${l.photos.length}" data-src="${mediaUrl(u)}" onclick="showDetailPhoto(this)"><img src="${mediaUrl(u)}" alt=""></button>`).join('')}</div>` : ''}`
         : `<div class="detail-media" style="background:${grad(i)}"><span class="bib-tag">BIB ${esc(l.bib)}</span>${esc(l.name)}</div>`}
       ${proofBlock}
+      ${currentUser && l.sellerId === currentUser.id ? `<button type="button" class="link-btn media-edit" onclick="openEditListing('${l.id}', 'edit-media')">Change or delete photos and video</button>` : ''}
     </div>
     <div class="detail-info">
       <div class="cat">${esc(l.cat)}</div>
@@ -954,18 +955,19 @@ function checkCheckoutRedirect(){
 /* ---------------- Sell form ---------------- */
 function onProofRunFileSelected(input){
   const file = input.files && input.files[0];
+  input.value = ''; // so picking the same file again still works
   if (!file) return;
   if (!file.type.startsWith('video/')) { notify('Choose a video file for your Proof Run.', 'info', 'Video needed'); return; }
-
-  if (file.size > 50 * 1024 * 1024) {
-    input.value = '';
-    notify('Videos can be up to 50 MB. Trim the clip to 10 to 20 seconds, or lower the recording quality, and try again.', 'info', 'Video too large');
-    return;
-  }
+  if (file.size > 50 * 1024 * 1024) { notify('Videos can be up to 50 MB. Trim the clip to 10 to 20 seconds, or lower the recording quality, and try again.', 'info', 'Video too large'); return; }
   pendingProofFile = file;
-  const preview = document.getElementById('sell-proof-preview');
-  const localUrl = URL.createObjectURL(file);
-  preview.innerHTML = `<video src="${localUrl}" controls style="width:100%; max-height:220px; border-radius:8px; margin-top:12px;"></video><p style="font-size:12px; color:var(--frost-dark); margin-top:6px;">Attached — will upload when you submit the listing.</p>`;
+  renderSellProof();
+}
+function renderSellProof(){
+  document.getElementById('sell-proof-preview').innerHTML = pendingProofFile
+    ? `<video src="${URL.createObjectURL(pendingProofFile)}" controls playsinline preload="metadata" class="edit-video"></video>
+       <div class="edit-actions"><label class="btn btn-ghost edit-file">Replace video<input type="file" accept="video/*" onchange="onProofRunFileSelected(this)"></label><button type="button" class="link-btn danger" onclick="pendingProofFile = null; renderSellProof()">Remove video</button></div>`
+    : '';
+  document.getElementById('sell-proof-box').hidden = !!pendingProofFile;
 }
 
 async function handleListingSubmit(event){
@@ -983,7 +985,7 @@ async function handleListingSubmit(event){
 
   const f = event.target;
   if (!document.getElementById('sell-agree').checked) { notify('Tick the agreement box just above the Submit button.', 'info', 'One more step'); return; }
-  const photoFiles = Array.from(document.getElementById('sell-photos-input').files || []).slice(0, 6);
+  const photoFiles = sellPhotos.map(p => p.file);
   if (!photoFiles.length) { notify('Add at least one photo. Listings with clear photos sell much faster.', 'info', 'Photos needed'); return; }
   if (!(await ensureUsername())) return;
   const category = f.querySelector('#sell-category').value;
@@ -1084,8 +1086,8 @@ async function handleListingSubmit(event){
     f.reset();
     toggleSuitSize();
     togglePickupFields();
-    document.getElementById('sell-proof-preview').innerHTML = '';
-    document.getElementById('sell-photos-preview').innerHTML = '';
+    renderSellProof();
+    sellPhotos = []; renderPhotoTiles('sell');
     switchView('listings');
     offerPayoutSetup();
   } catch (err) {
@@ -1095,12 +1097,38 @@ async function handleListingSubmit(event){
   }
 }
 
-function onListingPhotosSelected(input){
-  const files = Array.from(input.files || []);
-  if (files.length > 6) notify('Listings can have up to 6 photos, so the first 6 will be used.', 'info');
-  const row = document.getElementById('sell-photos-preview');
-  row.innerHTML = files.slice(0, 6).map(f => `<img src="${URL.createObjectURL(f)}" alt="">`).join('');
+// Photo tiles with change, remove and cover controls. Used by the Sell form and Edit listing.
+// Each photo is { url } when already saved, or { file, preview } when new. `list` names the array the buttons act on.
+const MAX_PHOTOS = 6;
+let sellPhotos = [];
+function photoList(list){ return list === 'edit' ? editing.photos : sellPhotos; }
+function renderPhotoTiles(list){
+  document.getElementById(list === 'edit' ? 'edit-photos' : 'sell-photos-preview').innerHTML = photoList(list).map((p, i) => `<div class="edit-photo">
+      <img src="${p.url ? mediaUrl(p.url) : p.preview}" alt="Photo ${i + 1}">
+      <label class="edit-change edit-file">Change<input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Change photo ${i + 1}" onchange="changePhoto('${list}', ${i}, this)"></label>
+      ${i === 0 ? '<span class="edit-cover">Cover</span>' : `<button type="button" class="edit-cover" onclick="makeCover('${list}', ${i})">Make cover</button>`}
+      <button type="button" class="edit-remove" aria-label="Remove photo ${i + 1}" onclick="dropPhoto('${list}', ${i})">&times;</button>
+    </div>`).join('');
 }
+function isPhoto(file){ return /^image\/(jpeg|png|webp)$/.test(file.type); }
+function addPhotos(list, input){
+  const files = Array.from(input.files || []);
+  const good = files.filter(isPhoto), photos = photoList(list), room = Math.max(0, MAX_PHOTOS - photos.length);
+  if (good.length < files.length) notify('Photos need to be JPG, PNG or WebP files.', 'info', 'Some files were skipped');
+  if (good.length > room) notify(`Listings can have up to ${MAX_PHOTOS} photos. Remove one to make room.`, 'info', 'Photo limit');
+  good.slice(0, room).forEach(file => photos.push({ file, preview: URL.createObjectURL(file) }));
+  input.value = '';
+  renderPhotoTiles(list);
+}
+function changePhoto(list, i, input){
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (!isPhoto(file)) { input.value = ''; notify('Photos need to be JPG, PNG or WebP files.', 'info', 'Choose a photo'); return; }
+  photoList(list)[i] = { file, preview: URL.createObjectURL(file) };
+  renderPhotoTiles(list);
+}
+function makeCover(list, i){ const p = photoList(list); p.unshift(p.splice(i, 1)[0]); renderPhotoTiles(list); }
+function dropPhoto(list, i){ photoList(list).splice(i, 1); renderPhotoTiles(list); }
 
 function showDetailPhoto(thumb){
   const stage = document.getElementById('photo-stage');
@@ -1348,14 +1376,14 @@ async function openEditListing(id, focusId){
           ${PICKUP_ON ? `<label><input type="checkbox" id="edit-pickup" ${r.pickup ? 'checked' : ''}> Local pickup</label>` : ''}
         </div></div>
       <div class="full"><label for="edit-notes">Notes for buyers</label><textarea rows="4" id="edit-notes" maxlength="600">${esc(raw.notes || '')}</textarea></div>
-      <div class="full"><label>Photos</label>
+      <div class="full" id="edit-media"><label>Photos</label>
         <div id="edit-photos" class="edit-photos"></div>
-        <label class="btn btn-ghost edit-file">Add photos<input type="file" id="edit-photo-input" accept="image/jpeg,image/png,image/webp" multiple onchange="addEditPhotos(this)"></label>
-        <p class="field-hint">Up to 6. The first one is the cover.</p></div>
+        <label class="btn btn-ghost edit-file">Add photos<input type="file" id="edit-photo-input" accept="image/jpeg,image/png,image/webp" multiple onchange="addPhotos('edit', this)"></label>
+        <p class="field-hint">Up to 6. The first one is the cover. Buyers see your changes once you save.</p></div>
       <div class="full" id="edit-proof"><label>Proof Run video</label><div id="edit-proof-box"></div></div>
       <div class="full edit-actions"><button class="btn btn-primary" type="submit" id="edit-save">Save changes</button><button class="btn btn-ghost" type="button" style="color:var(--navy); border-color:var(--frost);" onclick="switchView('listings')">Cancel</button></div>
     </form>`;
-  renderEditPhotos(); renderEditProof(); showDropPreview();
+  renderPhotoTiles('edit'); renderEditProof(); showDropPreview();
   switchView('edit');
   if (focusId) document.getElementById(focusId)?.scrollIntoView({ block: 'center' });
 }
@@ -1373,27 +1401,14 @@ function showDropPreview(){
   else { const was = Number(editing.row.previous_price) > now ? Number(editing.row.previous_price) : now; out.innerHTML = `Buyers will see <b>${fmtMoney(totalWithFee(next))}</b> <s class="was-price">${fmtMoney(totalWithFee(was))}</s> with a Price drop badge.`; }
 }
 
-function renderEditPhotos(){
-  document.getElementById('edit-photos').innerHTML = editing.photos.map((p, i) => `<div class="edit-photo">
-      <img src="${p.url ? mediaUrl(p.url) : p.preview}" alt="Photo ${i + 1}">
-      ${i === 0 ? '<span class="edit-cover">Cover</span>' : `<button type="button" class="edit-cover" onclick="makeCover(${i})">Make cover</button>`}
-      <button type="button" class="edit-remove" aria-label="Remove photo ${i + 1}" onclick="dropEditPhoto(${i})">&times;</button>
-    </div>`).join('');
-}
-function makeCover(i){ editing.photos.unshift(editing.photos.splice(i, 1)[0]); renderEditPhotos(); }
-function dropEditPhoto(i){ editing.photos.splice(i, 1); renderEditPhotos(); }
-function addEditPhotos(input){
-  const files = Array.from(input.files || []);
-  const room = 6 - editing.photos.length;
-  if (files.length > room) notify('Listings can have up to 6 photos. Remove one to make room.', 'info', 'Photo limit');
-  files.slice(0, Math.max(0, room)).forEach(file => editing.photos.push({ file, preview: URL.createObjectURL(file) }));
-  input.value = '';
-  renderEditPhotos();
-}
-
 function renderEditProof(){
   const box = document.getElementById('edit-proof-box');
   const src = editing.newVideo ? editing.newVideo.preview : !editing.removeVideo && editing.clip ? mediaUrl(editing.clip) : null;
+  if (!src && editing.removeVideo && editing.clip) {
+    box.innerHTML = `<p class="field-hint" style="margin-top:0;">The video will be deleted when you save.</p>
+      <div class="edit-actions"><button type="button" class="link-btn" onclick="editing.removeVideo = false; renderEditProof()">Undo</button><label class="btn btn-ghost edit-file">Add a different video<input type="file" accept="video/*" onchange="pickEditVideo(this)"></label></div>`;
+    return;
+  }
   box.innerHTML = `${src ? `<video src="${src}" controls playsinline preload="metadata" class="edit-video"></video>` : '<p class="field-hint" style="margin-top:0;">Show this exact gear being skied. 10 to 20 seconds is plenty (up to 50 MB).</p>'}
     <div class="edit-actions"><label class="btn btn-ghost edit-file">${src ? 'Replace video' : 'Add a video'}<input type="file" accept="video/*" onchange="pickEditVideo(this)"></label>
     ${src ? '<button type="button" class="link-btn danger" onclick="clearEditVideo()">Remove video</button>' : ''}</div>`;
@@ -2252,7 +2267,7 @@ async function refreshBell(){
   } catch (e) { /* quiet: the next check tries again */ }
 }
 
-function timeAgo(iso){
+function bellTime(iso){
   const m = Math.floor((Date.now() - Date.parse(iso)) / 60000);
   return m < 1 ? 'Just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} hr ago` : m < 10080 ? `${Math.floor(m / 1440)} day${m < 2880 ? '' : 's'} ago` : fmtDate(iso);
 }
@@ -2263,7 +2278,7 @@ function renderBell(){
   badge.hidden = !unread; badge.textContent = unread > 9 ? '9+' : String(unread || '');
   document.getElementById('bell-btn').setAttribute('aria-label', unread ? `Notifications, ${unread} new` : 'Notifications');
   document.getElementById('bell-panel').innerHTML = `<h3>Notifications</h3>${bellItems.length
-    ? `<div class="bell-list">${bellItems.map(n => `<button type="button" class="bell-item${n.read_at ? '' : ' is-new'}" onclick="openNotification('${esc(n.id)}')"><b>${esc(n.title)}</b>${n.body ? `<span>${esc(n.body)}</span>` : ''}<small>${timeAgo(n.created_at)}</small></button>`).join('')}</div>`
+    ? `<div class="bell-list">${bellItems.map(n => `<button type="button" class="bell-item${n.read_at ? '' : ' is-new'}" onclick="openNotification('${esc(n.id)}')"><b>${esc(n.title)}</b>${n.body ? `<span>${esc(n.body)}</span>` : ''}<small>${bellTime(n.created_at)}</small></button>`).join('')}</div>`
     : '<p class="bell-empty">Nothing yet. Offers, messages, sales and shipping updates show up here, and we email you too.</p>'}`;
 }
 
